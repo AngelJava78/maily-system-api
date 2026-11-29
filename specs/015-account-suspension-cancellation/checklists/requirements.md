@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Validado una vez, sin fallas. La spec nombra operaciones, permisos y campos (propuestos) porque la constitución (Principios VIII y IX) exige documentar el contrato con Usuarios y Clínicas; no hay detalles de lenguaje, framework ni base de datos. Supuesto a confirmar en `/speckit-clarify`: si una organización que pasa de un plan de 0.00 a uno de pago recibe gracia.
+- Validado una vez, sin fallas. La spec nombra operaciones, permisos y campos (propuestos) porque la constitución (Principios VIII y IX) exige documentar el contrato con Usuarios y Clínicas; no hay detalles de lenguaje, framework ni base de datos. Revisión del 2026-11-28: la persona responsable confirmó que no hay planes de 0.00 (todo plan cuesta más que 0.00); se quitaron sus escenarios y el supuesto pendiente. El catálogo y el estado `no_charge` se ajustan en la spec 016 de esta API, de la que esta depende (FR-002). Sin aclaraciones pendientes.
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`

@@ -24,6 +24,7 @@ hermanas que se especifican en sus repositorios con el mismo nombre: Usuarios
 | mailySoft-frontend | `038-account-suspension-cancellation` | Usa la consulta del periodo y las operaciones de cancelar y reanudar de esta spec; el acceso de cualquier persona lo lee en Usuarios. |
 | maily-system-api | `010-subscription-periods` | Periodo, fecha de pago, cobros y su reconciliación. Esta spec modifica su decisión D1 y su descripción. |
 | mailySoft-clinicas | `1.3.47` (cambio de plan del Dueño) | El Dueño cambia el plan de su organización, también con la cuenta restringida, para volver con otro plan. |
+| maily-system-api | `016-positive-plan-prices` | Todo plan cuesta más que 0.00 y desaparece el estado `no_charge`: toda organización tiene fecha de pago y sigue estas reglas. |
 
 ## Clarifications
 
@@ -54,6 +55,10 @@ Decisiones de la persona responsable, tomadas en conversación antes de escribir
   comunica con el equipo de soporte; una descarga desde la aplicación queda fuera por ahora.
 - Q: ¿Quién aplica el acceso? → A: Usuarios, que ya decide los permisos de cada petición en todos los
   servicios. Esta API decide el estado y le informa las fechas; Usuarios las aplica con su reloj.
+- Q: ¿Existen planes de 0.00? → A: No. El precio de cualquier plan debe ser mayor que 0.00, así que toda
+  organización tiene un importe que pagar y sigue estas reglas. Con esto desaparece la duda de si una
+  organización que pasa de un plan de 0.00 a uno de pago recibe gracia. El catálogo y el estado
+  `no_charge` se ajustan en la spec 016 de esta API.
 
 Esta especificación **modifica la decisión D1 de la spec 010** («sin periodo de gracia»): el estado del
 periodo sigue siendo `overdue` desde la fecha de pago, pero el acceso tiene hasta 3 días de gracia cuando
@@ -113,8 +118,6 @@ comprobar en cada momento el estado de la cuenta que devuelve esta API y las fec
 8. **Given** la cuenta `blocked` por falta de pago, **When** un pago se aprueba el 2027-02-15T10:00:00Z,
    **Then** la cuenta vuelve a `active` con acceso `full`, su nueva fecha de pago es
    2027-03-15T10:00:00Z y Usuarios recibe que ya no hay restricción.
-9. **Given** una organización con un plan de 0.00 (`no_charge`), **When** pasa cualquier fecha, **Then**
-   su cuenta nunca queda suspendida ni bloqueada.
 
 ---
 
@@ -122,14 +125,14 @@ comprobar en cada momento el estado de la cuenta que devuelve esta API y las fec
 
 El Dueño pide cancelar. La cancelación se programa para cuando termina lo que ya pagó (o la prueba) y
 hasta esa fecha la cuenta opera normalmente. Mientras no llegue la fecha puede reanudar sin costo. Al
-llegar, la cuenta queda Cancelada y sin acceso. Si no tiene nada pagado (vencida, suspendida o con un
-plan de 0.00), la cancelación es inmediata.
+llegar, la cuenta queda Cancelada y sin acceso. Si no tiene nada pagado (vencida, suspendida o
+bloqueada), la cancelación es inmediata.
 
 **Why this priority**: Es lo que pidió la persona responsable: una opción para cancelar el plan actual,
 con efecto al terminar lo pagado para no cobrar días que no se usarán ni quitar días que ya se pagaron.
 
-**Independent Test**: Con un reloj controlado, cancelar una organización al corriente, otra en prueba,
-otra vencida y otra con plan de 0.00; reanudar una antes de la fecha; dejar pasar la fecha en otra; y
+**Independent Test**: Con un reloj controlado, cancelar una organización al corriente, otra en prueba y
+otra vencida; reanudar una antes de la fecha; dejar pasar la fecha en otra; y
 comprobar la fecha de efecto, el estado de la cuenta y lo que recibió Usuarios.
 
 **Acceptance Scenarios**:
@@ -150,9 +153,7 @@ comprobar la fecha de efecto, el estado de la cuenta y lo que recibió Usuarios.
 6. **Given** una organización vencida, suspendida o bloqueada, **When** el Dueño cancela, **Then**
    `cancels_at` es el momento de la solicitud y la cuenta queda `cancelled` con acceso `blocked` de
    inmediato.
-7. **Given** una organización con un plan de 0.00, **When** el Dueño cancela, **Then** la cancelación es
-   inmediata.
-8. **Given** una cancelación programada, **When** el Dueño vuelve a cancelar, **Then** la API responde con
+7. **Given** una cancelación programada, **When** el Dueño vuelve a cancelar, **Then** la API responde con
    la misma cancelación, sin cambiar su fecha ni su motivo.
 
 ---
@@ -203,8 +204,6 @@ campos nuevos.
    2026-12-01T18:00:00Z y `blocked_from` = 2027-01-01T18:00:00Z, y `cancels_at` = `null`.
 2. **Given** una cancelación programada, **When** consulta, **Then** recibe `cancels_at` con su fecha y el
    motivo que escribió al cancelar, si escribió alguno.
-3. **Given** una organización con un plan de 0.00, **When** consulta, **Then** `read_only_from` y
-   `blocked_from` son `null`.
 
 ---
 
@@ -226,11 +225,8 @@ campos nuevos.
   todos modos.
 - **Cobro iniciado después de la fecha de pago**: no da gracia; la cuenta ya está suspendida y sigue así
   hasta la aprobación.
-- **Cambio de plan durante una suspensión**: se permite (es parte de volver). Si el plan nuevo cuesta
-  0.00, la cuenta deja de estar restringida en el siguiente recálculo; si cuesta más, las fechas no
-  cambian (FR-033 de la spec 010).
-- **Una organización pasa de un plan de 0.00 a uno de pago**: su fecha de pago sigue la regla de la spec
-  010; si ya pasó, queda suspendida hasta que pague, como cualquier cuenta vencida (ver «Assumptions»).
+- **Cambio de plan durante una suspensión**: se permite (es parte de volver), pero no cambia las fechas
+  (FR-033 de la spec 010): la cuenta sigue restringida hasta que pague con el plan nuevo.
 - **Cancelar con un cobro en proceso**: se permite. Si después ese cobro se aprueba, la cancelación
   termina «por pago» (US3, escenario 4).
 - **Cancelar una cuenta ya suspendida o bloqueada por falta de pago**: la cancelación es inmediata y el
@@ -248,11 +244,11 @@ campos nuevos.
 
 - **FR-001**: La API MUST calcular, para cada organización, su **estado de cuenta** (`account_status`,
   valores propuestos): `active` (Activa), `suspended` (Suspendida) o `cancelled` (Cancelada); y su
-  **acceso** (`access`): `full`, `read_only` o `blocked`. El estado del periodo de la spec 010
-  (`trial`, `current`, `overdue`, `no_charge`) MUST seguir existiendo sin cambios.
-- **FR-002**: Con un importe vigente de 0.00 (`no_charge`) y sin cancelación, la cuenta MUST ser `active`
-  con acceso `full` y sin fechas de restricción.
-- **FR-003**: Con un importe vigente mayor que 0.00 y sin cancelación, siendo `D` la fecha del siguiente
+  **acceso** (`access`): `full`, `read_only` o `blocked`. El estado del periodo (`trial`, `current` u
+  `overdue`, con la spec 016 que quita `no_charge`) MUST seguir existiendo sin cambios.
+- **FR-002**: La regla de FR-003 MUST aplicarse a toda organización: con la spec 016 todo plan cuesta
+  más que 0.00 y toda organización tiene una fecha de pago, así que no hay un caso sin cobro.
+- **FR-003**: Sin cancelación, siendo `D` la fecha del siguiente
   pago (FR-010 de la spec 010):
   - `read_only_from` MUST ser `D` más 72 horas si existe un cobro **pendiente** que se inició **antes de
     `D`**; en cualquier otro caso MUST ser `D`.
@@ -272,9 +268,9 @@ campos nuevos.
   (`POST /api/v1/subscription-periods/{organization_id}/cancellation`, propuesta), con un motivo opcional
   de texto libre (de 1 a 500 caracteres; los espacios de los extremos no cuentan). Permiso:
   `subscription_periods:write`; el control de Dueño es el de la spec 010.
-- **FR-008**: La fecha de efecto (`cancels_at`) MUST ser `D` si el importe vigente es mayor que 0.00 y `D`
-  está en el futuro (lo pagado o la prueba aún no terminan); en cualquier otro caso (vencida, suspendida,
-  bloqueada o plan de 0.00) MUST ser el instante de la solicitud.
+- **FR-008**: La fecha de efecto (`cancels_at`) MUST ser `D` si `D` está en el futuro (lo pagado o la
+  prueba aún no terminan); en cualquier otro caso (vencida, suspendida o bloqueada) MUST ser el instante
+  de la solicitud.
 - **FR-009**: Con una cancelación cuya fecha no ha llegado, la cuenta MUST seguir `active`/`full`. Desde
   `cancels_at`, la cuenta MUST ser `cancelled`/`blocked`, sin pasar por solo lectura, y su
   `read_only_from` y `blocked_from` MUST ser `cancels_at`.
@@ -356,8 +352,8 @@ existe para reconciliar.
 ### Key Entities
 
 - **Estado de la cuenta** (calculado, no se guarda): `account_status`, `access`, `read_only_from`,
-  `blocked_from`. Se deriva del periodo, de sus cobros, del importe vigente, de la cancelación y de la
-  fecha de entrada en vigor.
+  `blocked_from`. Se deriva del periodo, de sus cobros, de la cancelación y de la fecha de entrada en
+  vigor.
 - **Cancelación**: una solicitud del Dueño para una organización. Lleva quién la pidió, cuándo, la fecha
   de efecto, el motivo opcional y su desenlace (vigente, reanudada o por pago). Hay como máximo una vigente
   por organización.
@@ -371,14 +367,13 @@ existe para reconciliar.
 - **SC-001**: En las pruebas con reloj controlado, el 100 % de las organizaciones de pago sin un pago
   aplicado quedan en solo lectura en su fecha de pago (o 72 horas después, con un cobro iniciado antes) y
   sin acceso un mes después de su fecha de pago, sin intervención de nadie.
-- **SC-002**: Ninguna organización con un plan de 0.00 queda restringida en ningún escenario de prueba.
-- **SC-003**: En el 100 % de los escenarios de cancelación, la fecha de efecto coincide con el fin de lo
+- **SC-002**: En el 100 % de los escenarios de cancelación, la fecha de efecto coincide con el fin de lo
   pagado o de la prueba, o con el instante de la solicitud cuando no hay nada pagado.
-- **SC-004**: Una cuenta restringida vuelve a operar en la siguiente petición después de que esta API
+- **SC-003**: Una cuenta restringida vuelve a operar en la siguiente petición después de que esta API
   aplica su pago, siempre que Usuarios esté disponible.
-- **SC-005**: Con Usuarios caído durante una hora, al volver, lo informado a Usuarios coincide con lo
+- **SC-004**: Con Usuarios caído durante una hora, al volver, lo informado a Usuarios coincide con lo
   calculado por esta API para el 100 % de las organizaciones afectadas, sin intervención manual.
-- **SC-006**: Ninguna organización pierde el acceso el día del despliegue: todas las que ya estaban
+- **SC-005**: Ninguna organización pierde el acceso el día del despliegue: todas las que ya estaban
   vencidas pasan a solo lectura a partir de la fecha de entrada en vigor.
 
 ## Assumptions
@@ -387,9 +382,6 @@ existe para reconciliar.
   FR-030 de la spec 010.
 - La gracia solo depende de que exista un cobro pendiente iniciado antes de la fecha de pago; un cobro
   cuyo resultado no se pudo verificar cuenta como pendiente.
-- Una organización que pasa de un plan de 0.00 a uno de pago queda vencida si su fecha de pago ya pasó, y
-  la aplicación la lleva a pagar en seguida; si la persona responsable prefiere darle gracia, se decide en
-  `/speckit-clarify`.
 - No hay reembolsos: la cancelación respeta lo ya pagado (decisión D3 de la spec 010, sin cambios).
 - Las clínicas de Clínicas no cambian de estatus: Suspendida y Cancelada son estados de la cuenta, no de
   cada clínica. El estatus de clínica «Cancelada» sigue siendo una decisión de quien administra la
@@ -397,6 +389,8 @@ existe para reconciliar.
 - **Fuera de alcance**: avisos por correo (los avisos son en la aplicación, spec 038 del Frontend); la
   descarga de datos (se piden a soporte); una vista de estas cuentas para quien administra la plataforma;
   cambios en Pagos.
-- **Dependencias**: Usuarios `025-account-suspension-cancellation` (registrar y aplicar el acceso, y la
-  identidad de servicio de esta API con `account_access:update` y lo necesario para listar organizaciones
-  en Clínicas); Frontend `038-account-suspension-cancellation` (cancelar, reanudar, avisos y pantallas).
+- **Dependencias**: la spec `016-positive-plan-prices` de esta API (precio mayor que 0.00 y sin
+  `no_charge`), que debe integrarse antes o junto con esta; Usuarios
+  `025-account-suspension-cancellation` (registrar y aplicar el acceso, y la identidad de servicio de esta
+  API con `account_access:update` y lo necesario para listar organizaciones en Clínicas); Frontend
+  `038-account-suspension-cancellation` (cancelar, reanudar, avisos y pantallas).
