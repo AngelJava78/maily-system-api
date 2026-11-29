@@ -5,7 +5,8 @@ Contracts (the counts and the clinic subscriptions are proposals of this reposit
 not exist yet as a real service): `specs/001-subscriptions-api/contracts/clinics-api-integration.md`
 (counts), `specs/010-cobro-real-suscripciones/contracts/clinics-api-integration.md` (clinic
 subscriptions) and `specs/010-subscription-periods/contracts/clinics-api-integration.md` (the
-organization: its plan, its billing period and its creation). All of it belongs to another system:
+organization: its plan, its billing period and its creation), and since spec 015 the list of
+organizations for the periodic recalculation. All of it belongs to another system:
 read on every use, never stored. Anything that is not exactly the expected answer is "unavailable"
 (or, for a clinic subscription or an organization, "not found") and never invented; the caller
 decides how to degrade or react.
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 COUNTS_PATH = "/api/v1/clinics/subscription-counts"
 CLINIC_SUBSCRIPTIONS_PATH = "/api/v1/clinics/clinic-subscriptions"
 ORGANIZATIONS_PATH = "/api/v1/organizations"
+# Spec 015 (research R11): the page size of the listing and a safety limit of pages.
+ORGANIZATIONS_PAGE_SIZE = 100
+MAX_ORGANIZATION_PAGES = 1000
 _BILLING_CYCLES = ("monthly", "annual")
 BILLING_PERIODS = ("monthly", "annual")
 
@@ -133,6 +137,77 @@ class ClinicsApiClient:
             logger.warning("Clinics API answered a body that is not JSON")
             raise ClinicsApiUnavailable from None
         return self._parse_organization(data, organization_id)
+
+    async def list_organization_ids(self, token: str) -> list[UUID]:
+        """Every organization of the clinics API, by its identifier (spec 015, research R11).
+
+        `token` is the token of this service's own identity: the clinics API only lists organizations to
+        a System role with `organizations:read` (`GET /api/v1/organizations`, `list_organizations`). Asks
+        page after page (100 each) until it has the `total` that the API reports. Raises
+        `ClinicsApiUnavailable` for any failure or answer that is not exactly the expected one.
+        """
+        identifiers: list[UUID] = []
+        seen: set[UUID] = set()
+        for page in range(1, MAX_ORGANIZATION_PAGES + 1):
+            data = await self._get_json(
+                ORGANIZATIONS_PATH, token, params={"page": page, "limit": ORGANIZATIONS_PAGE_SIZE}
+            )
+            items, total = self._parse_organization_page(data, page)
+            for identifier in items:
+                if identifier not in seen:
+                    seen.add(identifier)
+                    identifiers.append(identifier)
+            if not items or len(identifiers) >= total or page * ORGANIZATIONS_PAGE_SIZE >= total:
+                return identifiers
+        logger.warning("Clinics API listed more pages of organizations than the safety limit")
+        raise ClinicsApiUnavailable
+
+    async def _get_json(self, path: str, token: str, *, params: dict[str, int] | None = None) -> object:
+        try:
+            async with asyncio.timeout(self._timeout):
+                response = await self._http.get(
+                    f"{self._base_url}{path}",
+                    params=params,
+                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                )
+        except (httpx.HTTPError, TimeoutError) as error:
+            logger.warning("Clinics API request failed (%s)", type(error).__name__)
+            raise ClinicsApiUnavailable from None
+        if response.status_code != 200:
+            logger.warning("Clinics API unavailable (status %s)", response.status_code)
+            raise ClinicsApiUnavailable
+        try:
+            return response.json()
+        except ValueError:
+            logger.warning("Clinics API answered a body that is not JSON")
+            raise ClinicsApiUnavailable from None
+
+    @staticmethod
+    def _parse_organization_page(data: object, page: int) -> tuple[list[UUID], int]:
+        items = data.get("items") if isinstance(data, dict) else None
+        total = data.get("total") if isinstance(data, dict) else None
+        answered_page = data.get("page") if isinstance(data, dict) else None
+        # `bool` is an `int` in Python: exclude it explicitly.
+        if (
+            not isinstance(items, list)
+            or type(total) is not int
+            or total < 0
+            or type(answered_page) is not int
+            or answered_page != page
+        ):
+            logger.warning("Clinics API answered an unexpected page of organizations")
+            raise ClinicsApiUnavailable
+        identifiers = []
+        for item in items:
+            identifier = item.get("id") if isinstance(item, dict) else None
+            try:
+                identifiers.append(UUID(identifier) if isinstance(identifier, str) else None)
+            except ValueError:
+                identifiers.append(None)
+        if any(identifier is None for identifier in identifiers):
+            logger.warning("Clinics API answered an unexpected organization in a page")
+            raise ClinicsApiUnavailable
+        return identifiers, total  # type: ignore[return-value]
 
     @staticmethod
     def _says_not_found(response: httpx.Response) -> bool:

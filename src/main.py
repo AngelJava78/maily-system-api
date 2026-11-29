@@ -16,9 +16,11 @@ from pydantic import ValidationError
 
 from src import VERSION
 from src.config import (
+    SERVICE_IDENTITY_MISSING_WARNING,
     InvalidSettingsError,
     configuration_error_message,
     database_schedule_from,
+    get_account_status_settings,
     get_billing_settings,
     get_build_settings,
     get_cors_settings,
@@ -27,14 +29,17 @@ from src.config import (
     get_health_settings,
     get_integration_settings,
     get_payments_settings,
+    get_service_identity_settings,
     get_settings,
     health_config_from,
     insecure_url_warnings,
     payments_url_warnings,
+    service_identity_from,
 )
-from src.dependencies import build_dashboard_source
+from src.dependencies import build_account_status_job, build_dashboard_source
 from src.error_handlers import register_error_handlers
 from src.integrations.health_probe import create_health_http_client
+from src.integrations.service_identity import ServiceTokenProvider
 from src.routers import (
     clinic_subscriptions,
     dashboard,
@@ -105,11 +110,19 @@ Los **periodos de suscripción** (`/api/v1/subscription-periods/{organization_id
 organización cliente de MailySoft, su periodo de prueba y la fecha de su siguiente pago, para que la
 aplicación muestre cuánto tiempo le falta y lleve a la persona a pagar. Los consulta e inicia el pago
 solo la persona Dueña de la organización, con su permiso. El estado (`trial`, `current` u `overdue`;
-todo plan cuesta más que 0.00) se calcula al consultar; la API **informa y cobra, pero no bloquea ni suspende** el acceso
-al vencer. **El importe lo calcula la API** con el precio del catálogo: el cliente nunca lo envía. Un
-cobro aprobado en Pagos mueve la fecha exactamente una vez. Las fechas van en UTC. Si Pagos no responde
-al consultar, se devuelve lo guardado con `payment_in_progress` en `null`; sin Usuarios o sin Clínicas
-la respuesta es 503.
+todo plan cuesta más que 0.00) se calcula al consultar. **El importe lo calcula la API** con el precio
+del catálogo: el cliente nunca lo envía. Un cobro aprobado en Pagos mueve la fecha exactamente una vez.
+Las fechas van en UTC. Si Pagos no responde al consultar, se devuelve lo guardado con
+`payment_in_progress` en `null`; sin Usuarios o sin Clínicas la respuesta es 503.
+
+La API también **decide el estado de la cuenta** de cada organización (spec 015): una cuenta que no paga
+queda **Suspendida** (`suspended`): en solo lectura desde su fecha de pago —o 72 horas después si había un
+cobro en proceso iniciado antes— y sin acceso un mes calendario después; una cuenta cuyo Dueño cancela
+(`POST …/cancellation`) queda **Cancelada** (`cancelled`, sin acceso) cuando termina lo que ya pagó, y
+puede reanudar antes de esa fecha (`DELETE …/cancellation`). De las dos se vuelve pagando. La API
+informa las fechas a Usuarios, que es quien aplica el acceso en cada petición de cualquier servicio:
+esta API no bloquea ninguna petición por sí misma. Ninguna cuenta queda restringida antes de la fecha de
+entrada en vigor configurada.
 """
 
 OPENAPI_TAGS = [
@@ -137,8 +150,8 @@ OPENAPI_TAGS = [
     {
         "name": "subscription-periods",
         "description": (
-            "Periodo de prueba, siguiente pago y cobro de cada organización. La API informa y cobra: "
-            "no bloquea ni suspende el acceso al vencer."
+            "Periodo de prueba, siguiente pago y cobro de cada organización; estado de su cuenta "
+            "(suspensión por falta de pago y cancelación del plan), que Usuarios aplica."
         ),
     },
     {
@@ -162,6 +175,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_integration_settings,
         get_payments_settings,
         get_billing_settings,
+        get_account_status_settings,
+        get_service_identity_settings,
         get_dashboard_settings,
         get_health_settings,
         get_build_settings,
@@ -179,6 +194,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database_schedule_from(get_database_schedule_settings())
     except InvalidSettingsError as error:
         (missing_variables if error.missing else invalid_variables).extend(error.variables)
+    # The four variables of the service identity go together too (spec 015, research R9).
+    service_identity = None
+    try:
+        service_identity = service_identity_from(get_service_identity_settings())
+    except InvalidSettingsError as error:
+        missing_variables.extend(error.variables)
+    except ValidationError:
+        pass  # already in `errors`: its loader above failed the same way
     if errors or invalid_variables or missing_variables:
         message = configuration_error_message(
             *errors, invalid_variables=invalid_variables, missing_variables=missing_variables
@@ -194,6 +217,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.warning(warning)
     if build_dashboard_source().is_dummy:
         logger.warning(DUMMY_DASHBOARD_NOTICE)
+    if service_identity is None:
+        logger.warning(SERVICE_IDENTITY_MISSING_WARNING)
 
     client = httpx.AsyncClient(
         limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
@@ -206,9 +231,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         user_agent=f"maily-system-api-health/{VERSION}",
     )
     app.state.health_http_client = health_client
+    # Spec 015: this service's own identity (only to tell the users API the account access and to list the
+    # organizations of the clinics API) and the background job of the account status.
+    tokens = (
+        None
+        if service_identity is None
+        else ServiceTokenProvider(
+            client,
+            domain=service_identity.domain,
+            client_id=service_identity.client_id,
+            client_secret=service_identity.client_secret,
+            audience=service_identity.audience,
+            timeout_seconds=service_identity.timeout_seconds,
+        )
+    )
+    app.state.service_token_provider = tokens
+    job = None
+    if get_account_status_settings().account_status_job_enabled:
+        job = build_account_status_job(client, tokens)
+        job.start()
     try:
         yield
     finally:
+        if job is not None:
+            await job.stop()
         await health_client.aclose()
         await client.aclose()
 

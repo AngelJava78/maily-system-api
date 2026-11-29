@@ -71,10 +71,11 @@ Restricciones e índices:
 - `account_access_notifications_dates_check`: `(read_only_from IS NULL AND blocked_from IS NULL) = (reason IS NULL)` y `read_only_from IS NULL OR blocked_from IS NULL OR read_only_from <= blocked_from` (las reglas de FR-003 de la spec 025 de Usuarios).
 - `account_access_notifications_status_check`: `status IN ('pending', 'confirmed') AND (status = 'confirmed') = (confirmed_at IS NOT NULL)`.
 - `account_access_notifications_attempts_check`: `attempts >= 0`.
-- `account_access_notifications_pending_idx`: `(last_attempt_at NULLS FIRST) WHERE status = 'pending'`.
+- `account_access_notifications_pending_idx`: `(last_attempt_at) WHERE status = 'pending'`.
 
-Ciclo de vida: `record` (inserta o reemplaza **solo si** los valores cambian y el `computed_at` nuevo es mayor;
-queda `pending`, `attempts = 0`) → `confirm(computed_at)` (pasa a `confirmed` solo si el `computed_at` sigue
+Ciclo de vida: `record` (inserta o reemplaza **solo si** los valores cambian y el `computed_at` guardado no es
+posterior; el `computed_at` guardado siempre crece, al menos un microsegundo, porque Usuarios ignora un aviso
+que no es posterior al que tiene; queda `pending`, `attempts = 0`) → `confirm(computed_at)` (pasa a `confirmed` solo si el `computed_at` sigue
 siendo el enviado) o `fail(computed_at)` (`attempts + 1`, `last_attempt_at`).
 
 ## 4. Estado de la cuenta (calculado, no se guarda)

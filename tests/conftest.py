@@ -72,16 +72,47 @@ def billing_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     not read `.env` (its two variables are defined here), so a developer's `.env` never sends a return
     address in a test that does not expect one; the tests of that address define it themselves.
     """
-    from src.config import PaymentsSettings, get_billing_settings, get_payments_settings
+    from src.config import (
+        AccountStatusSettings,
+        PaymentsSettings,
+        ServiceIdentitySettings,
+        get_account_status_settings,
+        get_billing_settings,
+        get_payments_settings,
+        get_service_identity_settings,
+    )
 
     monkeypatch.setenv("PAYMENTS_API_BASE_URL", "http://payments-api:8080")
     monkeypatch.setenv("BILLING_CUTOFF_AT", "2020-01-01T00:00:00Z")
     monkeypatch.delenv("PAYMENTS_RETURN_URL", raising=False)
     monkeypatch.setitem(PaymentsSettings.model_config, "env_file", None)
-    for cached in (get_payments_settings, get_billing_settings):
+    # Spec 015 (A6): the entry into force far in the past, the background job off, and no service
+    # identity — so no test ever asks Auth0 for a token or sends anything to a real users API. Neither
+    # configuration reads `.env`: a developer's credentials never reach a test.
+    monkeypatch.setenv("ACCOUNT_RESTRICTIONS_START_AT", "2020-01-01T00:00:00Z")
+    monkeypatch.setenv("ACCOUNT_STATUS_JOB_ENABLED", "false")
+    for variable in (
+        "ACCOUNT_STATUS_RECALCULATION_INTERVAL_SECONDS",
+        "ACCOUNT_ACCESS_RETRY_INTERVAL_SECONDS",
+        "AUTH0_DOMAIN",
+        "AUTH0_AUDIENCE",
+        "AUTH0_M2M_CLIENT_ID",
+        "AUTH0_M2M_CLIENT_SECRET",
+        "AUTH0_M2M_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setitem(AccountStatusSettings.model_config, "env_file", None)
+    monkeypatch.setitem(ServiceIdentitySettings.model_config, "env_file", None)
+    cached_settings = (
+        get_payments_settings,
+        get_billing_settings,
+        get_account_status_settings,
+        get_service_identity_settings,
+    )
+    for cached in cached_settings:
         cached.cache_clear()
     yield
-    for cached in (get_payments_settings, get_billing_settings):
+    for cached in cached_settings:
         cached.cache_clear()
 
 

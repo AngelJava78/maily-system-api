@@ -28,6 +28,13 @@ KEYS = {
     "amount",
     "currency",
     "payment_in_progress",
+    # spec 015-account-suspension-cancellation: the status of the account
+    "account_status",
+    "access",
+    "read_only_from",
+    "blocked_from",
+    "cancels_at",
+    "cancellation_reason",
 }
 DUE = datetime(2026, 12, 4, 15, 30, tzinfo=UTC)
 
@@ -43,12 +50,18 @@ def period(**changes) -> SubscriptionPeriodRead:
         "amount": Decimal("499.00"),
         "currency": "MXN",
         "payment_in_progress": False,
+        "account_status": "active",
+        "access": "full",
+        "read_only_from": DUE,
+        "blocked_from": DUE + timedelta(days=31),
+        "cancels_at": None,
+        "cancellation_reason": None,
         **changes,
     }
     return SubscriptionPeriodRead(**values)
 
 
-def test_the_period_has_its_nine_keys_in_the_json():
+def test_the_period_has_its_fifteen_keys_in_the_json():
     assert set(period().model_dump(mode="json")) == KEYS
 
 
@@ -156,6 +169,12 @@ def test_every_field_is_mandatory(missing):
         "amount": Decimal("499.00"),
         "currency": "MXN",
         "payment_in_progress": False,
+        "account_status": "active",
+        "access": "full",
+        "read_only_from": DUE,
+        "blocked_from": DUE + timedelta(days=31),
+        "cancels_at": None,
+        "cancellation_reason": None,
     }
     del values[missing]
 
@@ -163,7 +182,7 @@ def test_every_field_is_mandatory(missing):
         SubscriptionPeriodRead(**values)
 
 
-def test_the_published_schema_lists_the_nine_fields_as_required():
+def test_the_published_schema_lists_the_fifteen_fields_as_required():
     schema = SubscriptionPeriodRead.model_json_schema(mode="serialization")
 
     assert set(schema["required"]) == KEYS

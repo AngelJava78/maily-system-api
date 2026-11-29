@@ -3,10 +3,11 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.subscription_cancellation import CancellationOutcome, SubscriptionCancellation
 from src.models.subscription_charge import ChargeStatus, SubscriptionCharge
 from src.models.subscription_period import SubscriptionPeriod
 from src.repositories.transactions import execute_and_commit
@@ -23,9 +24,11 @@ class ApplyOutcome(StrEnum):
 
 
 class SubscriptionPeriodRepository:
-    """All the persistence of the subscription periods and their charges (spec 010).
+    """All the persistence of the subscription periods, their charges (spec 010) and their cancellations
+    (spec 015).
 
-    The only layer that builds queries over `subscription_periods` and `subscription_charges`. It holds
+    The only layer that builds queries over `subscription_periods`, `subscription_charges` and
+    `subscription_cancellations`. It holds
     no business rule: the Service computes the dates and the Repository writes them, in a way that makes
     the two things that must happen once — creating the period and applying a charge — happen once even
     with simultaneous requests. Every read refreshes the instances that the session already holds, so
@@ -196,6 +199,7 @@ class SubscriptionPeriodRepository:
         currency: str = "MXN",
         plan: str | None = None,
         concept: str | None = None,
+        initiated_at: datetime | None = None,
     ) -> SubscriptionCharge:
         """Register a payment that the payments API created, as a pending charge, and commit.
 
@@ -207,22 +211,23 @@ class SubscriptionPeriodRepository:
         when the caller does not know it (there is no such case in production, but tests may omit it).
         `concept` (spec 014) is the same snapshot idea, for the human-friendly text already sent to
         Pagos as its `description`.
+        `initiated_at` (spec 015) is the instant of the Service's clock when it registered the charge (the
+        grace of 72 hours depends on it); `None` leaves the database's own clock.
         """
-        statement = (
-            insert(SubscriptionCharge)
-            .values(
-                organization_id=organization_id,
-                payment_id=payment_id,
-                amount=amount,
-                currency=currency,
-                billing_period=billing_period,
-                settles_due_at=settles_due_at,
-                attempt=attempt,
-                plan=plan,
-                concept=concept,
-            )
-            .returning(SubscriptionCharge.id)
-        )
+        values: dict[str, object] = {
+            "organization_id": organization_id,
+            "payment_id": payment_id,
+            "amount": amount,
+            "currency": currency,
+            "billing_period": billing_period,
+            "settles_due_at": settles_due_at,
+            "attempt": attempt,
+            "plan": plan,
+            "concept": concept,
+        }
+        if initiated_at is not None:
+            values["initiated_at"] = initiated_at
+        statement = insert(SubscriptionCharge).values(**values).returning(SubscriptionCharge.id)
         charge_id = await execute_and_commit(self._session, statement)
         if charge_id is None:  # an INSERT always returns its row
             raise RuntimeError("The INSERT of the charge returned no row")
@@ -287,6 +292,10 @@ class SubscriptionPeriodRepository:
            claim of step 1 is undone too: the caller reads again and computes again.
 
         `payment_method` (spec 014) is set from what Pagos reported for the approved payment.
+
+        3. Spec 015 (FR-012): end the cancellation in force of the organization, if any, as `paid`, in the
+           same transaction: money received means that the account goes on, and the account can never be
+           left paid and cancelled at once.
         """
         claim = (
             update(SubscriptionCharge)
@@ -313,6 +322,14 @@ class SubscriptionPeriodRepository:
             .values(paid_until=period_ends_at)
             .returning(SubscriptionPeriod.organization_id)
         )
+        end_cancellation = (
+            update(SubscriptionCancellation)
+            .where(
+                SubscriptionCancellation.organization_id == organization_id,
+                SubscriptionCancellation.outcome == CancellationOutcome.ACTIVE,
+            )
+            .values(outcome=CancellationOutcome.PAID, resolved_at=resolved_at, resolved_by=None)
+        )
         try:
             if (await self._session.execute(claim)).scalar_one_or_none() is None:
                 await self._session.rollback()
@@ -320,8 +337,89 @@ class SubscriptionPeriodRepository:
             if (await self._session.execute(move)).scalar_one_or_none() is None:
                 await self._session.rollback()
                 return ApplyOutcome.STALE
+            await self._session.execute(end_cancellation)
             await self._session.commit()
         except Exception:
             await self._session.rollback()
             raise
         return ApplyOutcome.APPLIED
+
+    # --- spec 015: the cancellations ---
+
+    async def get_active_cancellation(self, organization_id: UUID) -> SubscriptionCancellation | None:
+        """The cancellation in force of the organization (scheduled or in effect), if any."""
+        statement = (
+            select(SubscriptionCancellation)
+            .where(
+                SubscriptionCancellation.organization_id == organization_id,
+                SubscriptionCancellation.outcome == CancellationOutcome.ACTIVE,
+            )
+            .execution_options(populate_existing=True)
+        )
+        return (await self._session.scalars(statement)).one_or_none()
+
+    async def create_cancellation(
+        self,
+        *,
+        organization_id: UUID,
+        requested_by: UUID | None,
+        requested_at: datetime,
+        cancels_at: datetime,
+        reason: str | None,
+    ) -> tuple[SubscriptionCancellation, bool]:
+        """Register a cancellation in force and commit; returns it and whether this call created it.
+
+        The unique partial index decides simultaneous requests (FR-010): one inserts, the others get the
+        one that won, unchanged (`False`).
+        """
+        statement = (
+            postgresql_insert(SubscriptionCancellation)
+            .values(
+                organization_id=organization_id,
+                requested_by=requested_by,
+                requested_at=requested_at,
+                cancels_at=cancels_at,
+                reason=reason,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[SubscriptionCancellation.organization_id],
+                # A literal predicate: PostgreSQL only infers the partial index from the very same text.
+                index_where=text("outcome = 'active'"),
+            )
+            .returning(SubscriptionCancellation.id)
+        )
+        try:
+            created = (await self._session.execute(statement)).scalar_one_or_none() is not None
+            await self._session.commit()
+        except Exception:
+            await self._session.rollback()
+            raise
+        cancellation = await self.get_active_cancellation(organization_id)
+        if cancellation is None:  # inserted by this call or by the one that won, and nothing ended it since
+            raise RuntimeError("The cancellation in force does not exist after creating it")
+        return cancellation, created
+
+    async def resume_cancellation(
+        self, cancellation_id: UUID, *, resolved_at: datetime, resolved_by: UUID | None
+    ) -> bool:
+        """End a cancellation in force as `resumed` and commit; `False` if it was no longer in force."""
+        statement = (
+            update(SubscriptionCancellation)
+            .where(
+                SubscriptionCancellation.id == cancellation_id,
+                SubscriptionCancellation.outcome == CancellationOutcome.ACTIVE,
+            )
+            .values(outcome=CancellationOutcome.RESUMED, resolved_at=resolved_at, resolved_by=resolved_by)
+            .returning(SubscriptionCancellation.id)
+        )
+        return await execute_and_commit(self._session, statement) is not None
+
+    # --- spec 015: the periodic recalculation ---
+
+    async def list_organization_ids(self, *, after: UUID | None = None, limit: int = 100) -> list[UUID]:
+        """The organizations that have a period, in order of their identifier, after `after` (keyset)."""
+        statement = select(SubscriptionPeriod.organization_id).order_by(SubscriptionPeriod.organization_id)
+        if after is not None:
+            statement = statement.where(SubscriptionPeriod.organization_id > after)
+        return list((await self._session.scalars(statement.limit(limit))).all())
+

@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 from src.messages import (
+    ALREADY_CANCELLED_MESSAGE,
     AUTHORIZATION_UNAVAILABLE_MESSAGE,
     CLINIC_SUBSCRIPTION_CHARGE_ALREADY_APPROVED_MESSAGE,
     CLINIC_SUBSCRIPTION_CHARGE_CONFLICT_MESSAGE,
@@ -420,3 +421,17 @@ class OrganizationSubscriptionNotFoundError(AppError):
 
     def __init__(self) -> None:
         super().__init__(ORGANIZATION_SUBSCRIPTION_NOT_FOUND_MESSAGE)
+
+
+# --- Account status (spec 015-account-suspension-cancellation) ---
+
+
+class AccountAlreadyCancelledError(AppError):
+    """The cancellation of the account already took effect: it can be neither requested again nor
+    resumed. The only way back is paying (FR-010, FR-011)."""
+
+    code = ErrorCode.ALREADY_CANCELLED
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__(ALREADY_CANCELLED_MESSAGE)

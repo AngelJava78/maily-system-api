@@ -1,19 +1,24 @@
-"""The subscription periods: the trial and the next payment of each organization (spec 010).
+"""The subscription periods: the trial and the next payment of each organization (spec 010), and the
+status of its account: suspension for non-payment and cancellation of the plan (spec 015).
 
 The Service orchestrates what the business rules need — the organization, its plan and billing period
 (clinics API), the price of the plan (catalog), the record of this service and the payments (payments API)
-— and leaves the arithmetic to `billing_rules`. Nothing of another API is stored (Principle IX): the
-organization and its plan are read on every use. Every date comes from the injected clock.
+— and leaves the arithmetic to `billing_rules` and `account_rules`. Nothing of another API is stored
+(Principle IX): the organization and its plan are read on every use. Every date comes from the injected
+clock. Whenever the account access of an organization may have changed, it is handed to the Notifier,
+which tells the users API (FR-014); a failure there never makes an operation fail (FR-015).
 """
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from src.exceptions import (
+    AccountAlreadyCancelledError,
     OrganizationCheckUnavailableError,
     OrganizationNotFoundError,
     OrganizationSubscriptionNotFoundError,
@@ -22,6 +27,7 @@ from src.exceptions import (
 from src.integrations.clinics_api import ClinicsApiClient, OrganizationRecord
 from src.integrations.errors import ClinicsApiUnavailable, OrganizationNotFound, PaymentsApiUnavailable
 from src.integrations.payments_api import PaymentRecord, PaymentsApiClient
+from src.models.subscription_cancellation import SubscriptionCancellation
 from src.models.subscription_charge import ClosedReason, SubscriptionCharge
 from src.models.subscription_period import SubscriptionPeriod
 from src.repositories.errors import UniqueViolationError
@@ -30,13 +36,17 @@ from src.repositories.subscription_period_repository import (
     SubscriptionPeriodRepository,
 )
 from src.repositories.subscription_repository import PlanTerms, SubscriptionRepository
-from src.services import billing_rules
+from src.services import account_rules, billing_rules
+from src.services.account_access_notifier import AccountAccessNotifier
+from src.services.account_rules import AccountAccess
 from src.services.clock import Clock
 
 logger = logging.getLogger(__name__)
 
 # How many times an application is tried again when another request moved the date in between.
 MAX_APPLY_ATTEMPTS = 3
+# Without a configured entry into force (the doubles of older tests), nothing is ever before it.
+_NO_ENTRY_INTO_FORCE = datetime(1970, 1, 1, tzinfo=UTC)
 
 _PERIOD_LABELS = {"monthly": "mensual", "annual": "anual"}
 
@@ -65,6 +75,13 @@ class PeriodView:
     billing_period: str
     amount: Decimal
     payment_in_progress: bool | None
+    # Spec 015: the status of the account (FR-019).
+    account_status: str
+    access: str
+    read_only_from: datetime | None
+    blocked_from: datetime | None
+    cancels_at: datetime | None
+    cancellation_reason: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,9 +126,16 @@ class SubscriptionPeriodService:
         clock: Clock,
         cutoff: datetime,
         return_url: str | None = None,
+        *,
+        restrictions_start_at: datetime | None = None,
+        notifier: AccountAccessNotifier | None = None,
     ) -> None:
         """`return_url` is the configured return address of the payments (spec 011, `PAYMENTS_RETURN_URL`):
-        `None` when it is not configured, and then the charges are created exactly as before."""
+        `None` when it is not configured, and then the charges are created exactly as before.
+
+        `restrictions_start_at` is the entry into force of the account rules (spec 015, FR-018,
+        `ACCOUNT_RESTRICTIONS_START_AT`); `notifier` tells the users API the account access (FR-014), and
+        without one nothing is told (the doubles of the tests that do not care)."""
         self._periods = periods
         self._subscriptions = subscriptions
         self._clinics = clinics_api
@@ -119,13 +143,118 @@ class SubscriptionPeriodService:
         self._clock = clock
         self._cutoff = cutoff
         self._return_url = return_url
+        self._restrictions_start_at = restrictions_start_at or _NO_ENTRY_INTO_FORCE
+        self._notifier = notifier
 
     # --- story 1: the consultation ---
 
     async def get_status(self, token: str, organization_id: UUID) -> PeriodView:
-        """The state of the period of an organization of which the person is the owner (FR-012 to FR-015)."""
+        """The state of the period of an organization of which the person is the owner (FR-012 to FR-015),
+        with the status of its account (spec 015, FR-019); a change of that status is told to Usuarios."""
         context = await self._prepare(token, organization_id)
-        return self._view(context)
+        return await self._view_and_notify(context)
+
+    # --- spec 015: cancelling and resuming ---
+
+    async def cancel(
+        self, token: str, organization_id: UUID, *, requested_by: UUID | None, reason: str | None
+    ) -> PeriodView:
+        """Schedule the cancellation of the plan of the organization (FR-007, FR-008, FR-010).
+
+        It takes effect at the payment date if it is still in the future (what was paid, or the trial, has
+        not ended) and right away otherwise. With a cancellation already scheduled, that very one is kept
+        (its date and reason do not change); once it took effect, `AccountAlreadyCancelledError` (409): the
+        way back is paying. The owner check and the reconciliation come first, as in the consultation.
+        """
+        context = await self._prepare(token, organization_id)
+        now = self._clock.now()
+        cancellation = await self._periods.get_active_cancellation(organization_id)
+        if cancellation is None:
+            effective_due = account_rules.effective_due_at(
+                self._due_of(context.period), self._restrictions_start_at
+            )
+            cancellation, created = await self._periods.create_cancellation(
+                organization_id=organization_id,
+                requested_by=requested_by,
+                requested_at=now,
+                cancels_at=account_rules.cancellation_effective_at(effective_due, now),
+                reason=reason,
+            )
+            if created:
+                logger.info(
+                    "Cancellation of organization %s scheduled for %s",
+                    organization_id,
+                    cancellation.cancels_at.isoformat(),
+                )
+            elif now >= cancellation.cancels_at:
+                raise AccountAlreadyCancelledError()  # a simultaneous request cancelled it right away
+        elif now >= cancellation.cancels_at:
+            raise AccountAlreadyCancelledError()
+        return await self._view_and_notify(context)
+
+    async def resume(self, token: str, organization_id: UUID, *, resolved_by: UUID | None) -> PeriodView:
+        """Withdraw a scheduled cancellation before its date (FR-011).
+
+        Without a cancellation in force nothing changes; once it took effect, `AccountAlreadyCancelledError`
+        (409). The account goes back to the non-payment rule.
+        """
+        context = await self._prepare(token, organization_id)
+        now = self._clock.now()
+        cancellation = await self._periods.get_active_cancellation(organization_id)
+        if cancellation is not None:
+            if now >= cancellation.cancels_at:
+                raise AccountAlreadyCancelledError()
+            resumed = await self._periods.resume_cancellation(
+                cancellation.id, resolved_at=now, resolved_by=resolved_by
+            )
+            if resumed:
+                logger.info("Cancellation of organization %s resumed", organization_id)
+        return await self._view_and_notify(context)
+
+    # --- spec 015: the periodic recalculation, with the service identity ---
+
+    async def has_period(self, organization_id: UUID) -> bool:
+        """Whether the organization already has its record (it was consulted or recalculated before)."""
+        return await self._periods.get(organization_id) is not None
+
+    async def list_organization_ids(self, *, after: UUID | None = None, limit: int = 100) -> list[UUID]:
+        """The organizations that have a period, by identifier, after `after` (to walk all of them)."""
+        return await self._periods.list_organization_ids(after=after, limit=limit)
+
+    async def ensure_period_as_service(self, organization: OrganizationRecord) -> bool:
+        """Create the record of an organization that nobody has consulted yet (FR-016, FR-007 of spec 010).
+
+        `organization` was read with the service identity. Returns `False` (and creates nothing) when its
+        plan is not in the catalog, as the consultation would answer 409.
+        """
+        if await self._periods.get(organization.id) is not None:
+            return True
+        plan = await self._subscriptions.get_plan_terms(organization.subscription_id)
+        if plan is None:
+            logger.warning(
+                "Organization %s was not given a period: its plan is not in the catalog", organization.id
+            )
+            return False
+        await self._period_of(organization, plan)
+        return True
+
+    async def refresh_as_service(self, organization_id: UUID) -> AccountAccess | None:
+        """Reconcile the pending charges of an organization with the service token of the payments API,
+        compute the status of its account and tell the users API if it changed (FR-016).
+
+        `None` when the organization has no period. No person's token is involved: an unverifiable charge
+        stays pending and counts as a charge in progress (at most the 72 hours of grace).
+        """
+        period = await self._periods.get(organization_id)
+        if period is None:
+            return None
+        await self._reconcile(self._read_payment_as_service, organization_id)
+        period = await self._periods.get(organization_id)
+        if period is None:  # nothing deletes a period
+            return None
+        access, _ = await self._account_of(period)
+        await self._notify(organization_id, access)
+        return access
 
     # --- spec 012: the history of charges ---
 
@@ -165,6 +294,14 @@ class SubscriptionPeriodService:
         the charge (FR-006, FR-008); without one, the payment and its key are exactly the ones of before.
         """
         context = await self._prepare(token, organization_id)
+        try:
+            return await self._start(token, organization_id, context)
+        finally:
+            # FR-014: a charge started before the payment date gives grace, and the reconciliation may have
+            # applied a payment. Told whatever the outcome, and never the reason for this one to fail.
+            await self._notify_quietly(organization_id)
+
+    async def _start(self, token: str, organization_id: UUID, context: "_Context") -> PaymentStart:
         period = context.period
         due = billing_rules.payment_due_at(period.started_at, period.trial_ends_at, period.paid_until)
         billing_period = context.organization.billing_period
@@ -209,6 +346,7 @@ class SubscriptionPeriodService:
                 attempt=attempt,
                 plan=context.plan.name,
                 concept=description,
+                initiated_at=self._clock.now(),
             )
         except UniqueViolationError:
             # A simultaneous request registered a charge for this period first. Normally it is the very
@@ -258,7 +396,9 @@ class SubscriptionPeriodService:
         if plan is None:
             raise OrganizationSubscriptionNotFoundError()
         await self._period_of(organization, plan)  # the first consultation creates the record (FR-007)
-        reconciliation = await self._reconcile(token, organization_id)
+        reconciliation = await self._reconcile(
+            lambda payment_id: self._payments.get_payment(token, payment_id), organization_id
+        )
         # Read after the reconciliation, never before: it may have moved the date, and a rollback of the
         # session expires whatever was read earlier.
         period = await self._periods.get(organization_id)
@@ -295,11 +435,14 @@ class SubscriptionPeriodService:
 
     # --- story 3: the reconciliation of the charges ---
 
-    async def _reconcile(self, token: str, organization_id: UUID) -> _Reconciliation:
+    async def _reconcile(
+        self, read_payment: Callable[[UUID], Awaitable[PaymentRecord]], organization_id: UUID
+    ) -> _Reconciliation:
         """Verify the unresolved charges with the payments API and settle the ones that are decided (FR-026).
 
         Pagos does not announce when a payment changes, and nothing runs in the background (FR-012), so
-        this is where an approved payment is found. All the charges are asked about at once; each answer
+        this is where an approved payment is found (with the person's token, or with the service token in
+        the periodic recalculation of spec 015). All the charges are asked about at once; each answer
         applies or closes its charge (`_settle`); an answer that cannot be had leaves the charge unresolved
         and the person is told that it could not be verified (`unverified`).
         """
@@ -307,7 +450,7 @@ class SubscriptionPeriodService:
         if not charges:
             return _Reconciliation(pending={}, unverified=False)
         answers = await asyncio.gather(
-            *(self._payments.get_payment(token, charge.payment_id) for charge in charges),
+            *(read_payment(charge.payment_id) for charge in charges),
             return_exceptions=True,
         )
         pending: dict[UUID, PaymentRecord] = {}
@@ -416,10 +559,76 @@ class SubscriptionPeriodService:
         )
         return False
 
-    def _view(self, context: _Context) -> PeriodView:
+    # --- spec 015: the status of the account ---
+
+    @staticmethod
+    def _due_of(period: SubscriptionPeriod) -> datetime:
+        return billing_rules.payment_due_at(period.started_at, period.trial_ends_at, period.paid_until)
+
+    async def _account_of(
+        self, period: SubscriptionPeriod
+    ) -> tuple[AccountAccess, SubscriptionCancellation | None]:
+        """The status of the account now (FR-003, FR-004, FR-009, FR-018) and the cancellation in force.
+
+        Read after the reconciliation: the charges that are still pending (verified or not) are the ones
+        that may give grace, by the instant this service registered them.
+        """
+        organization_id = period.organization_id
+        pending = await self._periods.list_pending(organization_id)
+        cancellation = await self._periods.get_active_cancellation(organization_id)
+        access = account_rules.account_access(
+            self._clock.now(),
+            self._due_of(period),
+            self._restrictions_start_at,
+            [charge.initiated_at or charge.created_at for charge in pending],
+            None if cancellation is None else cancellation.cancels_at,
+        )
+        return access, cancellation
+
+    async def _notify(self, organization_id: UUID, access: AccountAccess) -> None:
+        if self._notifier is not None:
+            await self._notifier.sync(organization_id, access)
+
+    async def _notify_quietly(self, organization_id: UUID) -> None:
+        """Compute and tell the account access, never raising: it runs after another outcome was decided."""
+        try:
+            period = await self._periods.get(organization_id)
+            if period is not None:
+                access, _ = await self._account_of(period)
+                await self._notify(organization_id, access)
+        except Exception:
+            logger.exception("The account access of organization %s could not be told", organization_id)
+
+    async def _read_payment_as_service(self, payment_id: UUID) -> PaymentRecord:
+        """A payment read with the service token of the payments API (research R12); an answer about
+        another payment is as good as no answer."""
+        payment = await self._payments.get_payment_as_service(payment_id)
+        if payment.id != payment_id:
+            logger.warning("Payments API answered about another payment")
+            raise PaymentsApiUnavailable()
+        return payment
+
+    async def _view_and_notify(self, context: _Context) -> PeriodView:
+        """Read the period again (an operation may have changed it), compute the account and tell it.
+
+        The view is built before telling: a write that changes nothing rolls the session back, which
+        expires every instance that it holds (the period and the cancellation read here).
+        """
+        period = await self._periods.get(context.organization.id) or context.period
+        access, cancellation = await self._account_of(period)
+        view = self._view(context, period, access, cancellation)
+        await self._notify(context.organization.id, access)
+        return view
+
+    def _view(
+        self,
+        context: _Context,
+        period: SubscriptionPeriod,
+        access: AccountAccess,
+        cancellation: SubscriptionCancellation | None,
+    ) -> PeriodView:
         now = self._clock.now()
-        period = context.period
-        due = billing_rules.payment_due_at(period.started_at, period.trial_ends_at, period.paid_until)
+        due = self._due_of(period)
         state = billing_rules.period_state(now, period.trial_ends_at, due)
         reconciliation = context.reconciliation
         if reconciliation.pending:
@@ -436,4 +645,10 @@ class SubscriptionPeriodService:
             billing_period=context.organization.billing_period,
             amount=context.amount,
             payment_in_progress=in_progress,
+            account_status=access.account_status,
+            access=access.access,
+            read_only_from=access.read_only_from,
+            blocked_from=access.blocked_from,
+            cancels_at=None if cancellation is None else cancellation.cancels_at,
+            cancellation_reason=None if cancellation is None else cancellation.reason,
         )

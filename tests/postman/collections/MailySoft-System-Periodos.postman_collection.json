@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MailySoft System API — Periodos de suscripción",
-    "description": "Pruebas de punta a punta de los periodos de suscripción (spec 010) contra el servicio real, las simulaciones de los APIs de usuarios, de clínicas y de pagos de la pila aislada (`docker-compose.e2e.yml`). Cubre consultar el estado, iniciar el pago, el pago aprobado que mueve la fecha, el control de acceso y la degradación. No repite lo que prueban pytest y el reloj fijo (límites exactos, meses cortos, año bisiesto, el orden de dos pagos). Los tokens de las cinco personas se generan al azar en cada ejecución y viven solo en variables de colección.",
+    "description": "Pruebas de punta a punta de los periodos de suscripción (spec 010) contra el servicio real, las simulaciones de los APIs de usuarios, de clínicas y de pagos de la pila aislada (`docker-compose.e2e.yml`). Cubre consultar el estado, iniciar el pago, el pago aprobado que mueve la fecha, el control de acceso, la degradación y, desde la spec 015, cancelar y reanudar el plan con el estado de la cuenta. No repite lo que prueban pytest y el reloj fijo (límites exactos, meses cortos, año bisiesto, el orden de dos pagos). Los tokens de las cinco personas se generan al azar en cada ejecución y viven solo en variables de colección.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -107,6 +107,10 @@
     },
     {
       "key": "paymentsBefore",
+      "value": ""
+    },
+    {
+      "key": "cancelsAt",
       "value": ""
     }
   ],
@@ -221,7 +225,7 @@
           ]
         },
         {
-          "name": "docs: la API publica las dos operaciones de los periodos",
+          "name": "docs: la API publica las operaciones de los periodos",
           "request": {
             "method": "GET",
             "header": [],
@@ -234,7 +238,7 @@
                 "openapi.json"
               ]
             },
-            "description": "Lee el contrato público (sin token) y comprueba que están las dos operaciones de los periodos de suscripción.",
+            "description": "El OpenAPI publica consultar el periodo, iniciar el pago y, desde la spec 015, cancelar y reanudar.",
             "auth": {
               "type": "noauth"
             }
@@ -257,6 +261,11 @@
                   "  const consult = spec.paths[\"/api/v1/subscription-periods/{organization_id}\"].get;",
                   "  const pay = spec.paths[\"/api/v1/subscription-periods/{organization_id}/payments\"].post;",
                   "  pm.expect(pay.operationId).to.eql(\"create_subscription_payment\");",
+                  "});",
+                  "pm.test(\"publica cancelar y reanudar (spec 015)\", function () {",
+                  "  const cancellation = spec.paths[\"/api/v1/subscription-periods/{organization_id}/cancellation\"];",
+                  "  pm.expect(cancellation.post.operationId).to.eql(\"create_subscription_cancellation\");",
+                  "  pm.expect(cancellation.delete.operationId).to.eql(\"delete_subscription_cancellation\");",
                   "});"
                 ]
               }
@@ -483,7 +492,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es trial\", function () { pm.expect(body.state).to.eql(\"trial\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -568,7 +577,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es trial\", function () { pm.expect(body.state).to.eql(\"trial\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -675,7 +684,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -782,7 +791,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"noTrialPlanId\")), name: pm.collectionVariables.get(\"noTrialPlanName\") });",
@@ -890,7 +899,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es trial\", function () { pm.expect(body.state).to.eql(\"trial\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -1154,7 +1163,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -1481,7 +1490,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es current\", function () { pm.expect(body.state).to.eql(\"current\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -1528,7 +1537,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es current\", function () { pm.expect(body.state).to.eql(\"current\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -1890,7 +1899,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es trial\", function () { pm.expect(body.state).to.eql(\"trial\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -2114,7 +2123,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -2370,7 +2379,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -2476,7 +2485,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -2561,7 +2570,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -3414,7 +3423,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es trial\", function () { pm.expect(body.state).to.eql(\"trial\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -3668,7 +3677,7 @@
                 "exec": [
                   "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
                   "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
                   "pm.test(\"el estado es overdue\", function () { pm.expect(body.state).to.eql(\"overdue\"); });",
                   "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
                   "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"trialPlanId\")), name: pm.collectionVariables.get(\"trialPlanName\") });",
@@ -3686,7 +3695,538 @@
       ]
     },
     {
-      "name": "6. Contrato",
+      "name": "6. Cancelación",
+      "description": "Spec 015: el Dueño cancela su plan (surte efecto cuando termina lo pagado o la prueba), puede reanudar antes de esa fecha, una cuenta vencida queda cancelada de inmediato y de ahí solo se vuelve pagando (409 already_cancelled). La respuesta trae el estado de la cuenta (quince campos).",
+      "item": [
+        {
+          "name": "setup: dar de alta una organización en prueba para cancelar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{clinicsStubUrl}}/__test__/organizations",
+              "host": [
+                "{{clinicsStubUrl}}"
+              ],
+              "path": [
+                "__test__",
+                "organizations"
+              ]
+            },
+            "description": "Da de alta una organización creada hace 5 días: su prueba de 14 días termina en 9.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{orgBody}}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// La antigüedad se calcula con la fecha de hoy: la API usa su reloj real y no hay que moverlo.",
+                  "const created = new Date(Date.now() - (5 * 86400000)).toISOString();",
+                  "const id = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "pm.collectionVariables.set(\"orgId\", id);",
+                  "pm.collectionVariables.set(\"orgCreatedAt\", created);",
+                  "pm.variables.set(\"orgBody\", JSON.stringify({",
+                  "  id: id,",
+                  "  subscription_id: Number(pm.collectionVariables.get(\"trialPlanId\")),",
+                  "  billing_period: \"monthly\",",
+                  "  created_at: created,",
+                  "  owner_token: pm.collectionVariables.get(\"ownerToken\")",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "create_subscription_cancellation: programa la cancelación al fin de la prueba, con motivo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Cancelar durante la prueba la programa para su fin; mientras tanto la cuenta opera normalmente. El motivo se guarda sin los espacios de los extremos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"reason\": \"  Cerramos la clínica  \"}"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"la respuesta no se guarda en caché\", function () { pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); });",
+                  "pm.test(\"surte efecto al terminar la prueba\", function () { pm.expect(body.cancels_at).to.eql(body.trial_ends_at); });",
+                  "pm.test(\"guarda el motivo sin espacios en los extremos\", function () { pm.expect(body.cancellation_reason).to.eql(\"Cerramos la clínica\"); });",
+                  "pm.test(\"hasta entonces opera normalmente\", function () { pm.expect(body.account_status).to.eql(\"active\"); pm.expect(body.access).to.eql(\"full\"); });",
+                  "pm.test(\"las dos fechas son la de la cancelación\", function () { pm.expect(body.read_only_from).to.eql(body.cancels_at); pm.expect(body.blocked_from).to.eql(body.cancels_at); });",
+                  "pm.collectionVariables.set(\"cancelsAt\", body.cancels_at);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "create_subscription_cancellation: repetirla devuelve la misma cancelación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Pedirla otra vez, con otro motivo, devuelve la que ya estaba programada sin cambiar su fecha ni su motivo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"reason\": \"Otro motivo\"}"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"misma fecha y mismo motivo\", function () { pm.expect(body.cancels_at).to.eql(pm.collectionVariables.get(\"cancelsAt\")); pm.expect(body.cancellation_reason).to.eql(\"Cerramos la clínica\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "delete_subscription_cancellation: reanudar antes de la fecha la retira",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Reanudar antes de la fecha retira la cancelación: la cuenta vuelve a la regla de falta de pago."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"ya no hay cancelación\", function () { pm.expect(body.cancels_at).to.eql(null); pm.expect(body.cancellation_reason).to.eql(null); });",
+                  "pm.test(\"solo lectura en la fecha de pago y sin acceso después\", function () { pm.expect(body.read_only_from).to.eql(body.payment_due_at); pm.expect(Date.parse(body.blocked_from)).to.be.above(Date.parse(body.read_only_from)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "delete_subscription_cancellation: reanudar sin cancelación no cambia nada",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Sin una cancelación programada, reanudar responde 200 sin cambiar nada."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"sigue sin cancelación\", function () { pm.expect(body.cancels_at).to.eql(null); pm.expect(body.account_status).to.eql(\"active\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "create_subscription_cancellation: un motivo de 501 caracteres responde 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "El motivo tiene de 1 a 500 caracteres sin contar los espacios de los extremos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"reason\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 422\", function () { pm.response.to.have.status(422); });",
+                  "const error = pm.response.json();",
+                  "pm.test(\"código validation_error sobre el motivo\", function () { pm.expect(error.code).to.eql(\"validation_error\"); pm.expect(error.errors[0].field).to.eql(\"reason\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "delete_subscription_cancellation: con solo lectura responde 403",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Reanudar exige subscription_periods:write, como cancelar y pagar.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{readerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 403\", function () { pm.response.to.have.status(403); });",
+                  "const error = pm.response.json();",
+                  "pm.test(\"código permission_denied\", function () { pm.expect(error.code).to.eql(\"permission_denied\"); });",
+                  "pm.test(\"solo trae código y mensaje en español\", function () { pm.expect(Object.keys(error).sort()).to.eql([\"code\", \"message\"]); });",
+                  "pm.test(\"no llega nada interno del otro API\", function () { pm.expect(pm.response.text()).to.not.include(\"SECRE\" + \"TO-INTERNO\"); });",
+                  "pm.test(\"el mensaje nombra el permiso subscription_periods:write\", function () { pm.expect(error.message).to.include(\"subscription_periods:write\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "setup: dar de alta una organización vencida para cancelar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{clinicsStubUrl}}/__test__/organizations",
+              "host": [
+                "{{clinicsStubUrl}}"
+              ],
+              "path": [
+                "__test__",
+                "organizations"
+              ]
+            },
+            "description": "Da de alta una organización creada hace 40 días: su prueba terminó hace 26 y no tiene nada pagado.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{orgBody}}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// La antigüedad se calcula con la fecha de hoy: la API usa su reloj real y no hay que moverlo.",
+                  "const created = new Date(Date.now() - (40 * 86400000)).toISOString();",
+                  "const id = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "pm.collectionVariables.set(\"orgId\", id);",
+                  "pm.collectionVariables.set(\"orgCreatedAt\", created);",
+                  "pm.variables.set(\"orgBody\", JSON.stringify({",
+                  "  id: id,",
+                  "  subscription_id: Number(pm.collectionVariables.get(\"trialPlanId\")),",
+                  "  billing_period: \"monthly\",",
+                  "  created_at: created,",
+                  "  owner_token: pm.collectionVariables.get(\"ownerToken\")",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "create_subscription_cancellation: una cuenta vencida queda cancelada de inmediato",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Sin nada pagado la cancelación es inmediata: la cuenta queda cancelada y sin acceso."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"cancelada y sin acceso\", function () { pm.expect(body.account_status).to.eql(\"cancelled\"); pm.expect(body.access).to.eql(\"blocked\"); });",
+                  "pm.test(\"surte efecto ya\", function () { pm.expect(Date.parse(body.cancels_at)).to.be.at.most(Date.now() + 60000); pm.expect(body.cancellation_reason).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "delete_subscription_cancellation: reanudar una cuenta ya cancelada responde 409",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Una cancelación que ya surtió efecto no se reanuda: para volver hay que pagar."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 409\", function () { pm.response.to.have.status(409); });",
+                  "const error = pm.response.json();",
+                  "pm.test(\"código already_cancelled\", function () { pm.expect(error.code).to.eql(\"already_cancelled\"); });",
+                  "pm.test(\"solo trae código y mensaje en español\", function () { pm.expect(Object.keys(error).sort()).to.eql([\"code\", \"message\"]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "create_subscription_cancellation: cancelar otra vez una cuenta cancelada responde 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}",
+                "cancellation"
+              ]
+            },
+            "description": "Pedir la cancelación de una cuenta ya cancelada también responde 409 already_cancelled."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 409\", function () { pm.response.to.have.status(409); });",
+                  "const error = pm.response.json();",
+                  "pm.test(\"código already_cancelled\", function () { pm.expect(error.code).to.eql(\"already_cancelled\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "get_subscription_period: la consulta informa la cuenta cancelada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscription-periods",
+                "{{orgId}}"
+              ]
+            },
+            "description": "La consulta trae el estado de la cuenta: cancelada, sin acceso, con su fecha de efecto."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test(\"los quince campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
+                  "pm.test(\"cancelada y sin acceso\", function () { pm.expect(body.account_status).to.eql(\"cancelled\"); pm.expect(body.access).to.eql(\"blocked\"); pm.expect(body.cancels_at).to.not.eql(null); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Contrato",
       "description": "El contrato público (sin token) declara el permiso de cada operación y la forma de las respuestas.",
       "item": [
         {
@@ -3729,6 +4269,14 @@
                   "  const pay = spec.paths[\"/api/v1/subscription-periods/{organization_id}/payments\"].post;",
                   "  pm.expect(pay[\"x-required-permission\"]).to.eql(\"subscription_periods:write\");",
                   "  pm.expect(pay.security).to.eql([{ BearerAuth: [] }]);",
+                  "});",
+                  "pm.test(\"cancelar y reanudar exigen subscription_periods:write\", function () {",
+                  "  const cancellation = spec.paths[\"/api/v1/subscription-periods/{organization_id}/cancellation\"];",
+                  "  for (const operation of [cancellation.post, cancellation.delete]) {",
+                  "    pm.expect(operation[\"x-required-permission\"]).to.eql(\"subscription_periods:write\");",
+                  "    pm.expect(operation.security).to.eql([{ BearerAuth: [] }]);",
+                  "    pm.expect(operation.tags).to.eql([\"subscription-periods\"]);",
+                  "  }",
                   "});"
                 ]
               }
@@ -3774,10 +4322,16 @@
                   "  pm.expect(Object.keys(pay.responses).sort()).to.eql([\"200\", \"201\", \"401\", \"403\", \"404\", \"409\", \"422\", \"500\", \"503\"]);",
                   "});",
                   "pm.test(\"el periodo tiene sus nueve campos obligatorios\", function () {",
-                  "  pm.expect(spec.components.schemas.SubscriptionPeriodRead.required.slice().sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]);",
+                  "  pm.expect(spec.components.schemas.SubscriptionPeriodRead.required.slice().sort()).to.eql([\"access\", \"account_status\", \"amount\", \"billing_period\", \"blocked_from\", \"cancellation_reason\", \"cancels_at\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"read_only_from\", \"state\", \"subscription\", \"trial_ends_at\"]);",
                   "});",
                   "pm.test(\"el pago tiene sus cuatro campos obligatorios\", function () {",
                   "  pm.expect(spec.components.schemas.SubscriptionPaymentRead.required.slice().sort()).to.eql([\"amount\", \"billing_period\", \"checkout_url\", \"currency\"]);",
+                  "});",
+                  "pm.test(\"cancelar y reanudar documentan sus respuestas\", function () {",
+                  "  const cancellation = spec.paths[\"/api/v1/subscription-periods/{organization_id}/cancellation\"];",
+                  "  for (const operation of [cancellation.post, cancellation.delete]) {",
+                  "    pm.expect(Object.keys(operation.responses).sort()).to.eql([\"200\", \"401\", \"403\", \"404\", \"409\", \"422\", \"500\", \"503\"]);",
+                  "  }",
                   "});"
                 ]
               }
@@ -3787,7 +4341,7 @@
       ]
     },
     {
-      "name": "7. Limpieza",
+      "name": "8. Limpieza",
       "description": "Elimina los planes que creó la preparación y deja las simulaciones vacías para que la colección se pueda repetir.",
       "item": [
         {

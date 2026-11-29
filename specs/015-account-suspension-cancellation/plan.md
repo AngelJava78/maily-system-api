@@ -115,7 +115,8 @@ Solo para reconocer lo nuevo; ninguna comprobación de comportamiento cambia:
 | A6 | `tests/conftest.py` | La fixture `autouse` define `ACCOUNT_RESTRICTIONS_START_AT`, apaga la tarea, borra `AUTH0_*` y no lee `.env` para las configuraciones nuevas; la fixture `api`/`billing_api` vacía también las tablas nuevas | Las pruebas que arrancan el `lifespan` no conocen la variable obligatoria nueva |
 | A7 | `tests/billing_support.py` | `FakePeriodRepository` gana las cancelaciones e `initiated_at`; `make_world` acepta la entrada en vigor y un Notifier doble | El Service usa los métodos nuevos |
 | A8 | `tests/contract/test_periods_postman_collection.py` | Las operaciones (G2), la escritura permitida (G7), las carpetas y los fragmentos de escenarios reconocen la cancelación | La colección cubre las operaciones nuevas |
-| A9 | `tests/postman/docker-compose.e2e.yml` y la prueba que la fija | `ACCOUNT_RESTRICTIONS_START_AT` y `ACCOUNT_STATUS_JOB_ENABLED: "false"` | La API e2e no arrancaría sin la variable |
+| A9 | `tests/postman/docker-compose.e2e.yml` y la prueba que la fija | `ACCOUNT_RESTRICTIONS_START_AT`, `ACCOUNT_STATUS_JOB_ENABLED: "false"` y las cuatro `AUTH0_*` vacías | La API e2e no arrancaría sin la variable, y nunca debe heredar credenciales reales de Auth0 |
+| A11 | `tests/contract/test_health_openapi.py` (número de códigos) y `tests/contract/test_postman_collection.py` | 28 → 29; la guardiana de secretos admite solo la línea exacta `AUTH0_M2M_CLIENT_SECRET: ""` de la pila e2e | Fija el catálogo; la pila e2e vacía la identidad de servicio a propósito y el nombre de la variable contiene la palabra que la guardiana busca |
 | A10 | `tests/stubs/users_api/app.py` y `tests/stubs/clinics_api/app.py` | Usuarios: `PUT …/account-access` y su superficie `/__test__/`; Clínicas: `GET /api/v1/organizations` (listado) | Las pruebas y la pila e2e necesitan simular lo nuevo |
 
 ## Documentación y despliegue

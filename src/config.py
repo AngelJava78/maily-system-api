@@ -8,19 +8,21 @@ service depends on (FR-002, FR-009); `CorsSettings` the sites allowed to call th
 subscription periods (spec 010), `PaymentsSettings` (the address and the time limit of the payments
 API, kept apart from `IntegrationSettings` because the one-off scripts do not need it, and the optional
 address where Mercado Pago returns the person after paying, spec 011) and `BillingSettings` (the cutoff
-date). The messages about a bad configuration name the variables, never their values.
+date); for the account status (spec 015), `AccountStatusSettings` (the entry into force and the
+background job) and `ServiceIdentitySettings` (the optional Auth0 client of this service's own identity,
+all four variables or none). The messages about a bad configuration name the variables, never their values.
 """
 
 import ipaddress
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
 from functools import lru_cache
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src import VERSION
@@ -223,6 +225,143 @@ class BillingSettings(BaseSettings):
         if moment.utcoffset() is None:
             raise ValueError(invalid)
         return moment.astimezone(UTC)
+
+
+def _iso_8601_moment(value: object, invalid: str) -> datetime:
+    """An ISO 8601 date and time WITH its zone, in UTC; `ValueError(invalid)` otherwise (never the value)."""
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, str):
+        try:
+            moment = datetime.fromisoformat(value.strip())
+        except ValueError:
+            raise ValueError(invalid) from None
+    else:
+        raise ValueError(invalid)
+    if moment.utcoffset() is None:
+        raise ValueError(invalid)
+    return moment.astimezone(UTC)
+
+
+class AccountStatusSettings(BaseSettings):
+    """The account status (spec 015): the entry into force of the rule and the background job.
+
+    `account_restrictions_start_at` (`ACCOUNT_RESTRICTIONS_START_AT`, mandatory, FR-018) is the instant
+    before which no account is restricted: an organization whose payment date is earlier uses this
+    instant instead. `account_status_job_enabled` turns the background job on or off (the tests turn it
+    off); the two intervals are the cadence of the periodic recalculation (FR-016, at least daily) and of
+    the retries of the notifications that the users API has not confirmed (FR-015).
+    """
+
+    account_restrictions_start_at: datetime
+    account_status_job_enabled: bool = True
+    account_status_recalculation_interval_seconds: int = 21600
+    account_access_retry_interval_seconds: int = 300
+
+    # An empty variable (docker-compose passes empty values when `.env` has none) counts as unset.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    @field_validator("account_restrictions_start_at", mode="before")
+    @classmethod
+    def _iso_8601_with_a_zone(cls, value: object) -> datetime:
+        return _iso_8601_moment(value, "The entry into force is an ISO 8601 date and time with its zone")
+
+    @field_validator("account_status_recalculation_interval_seconds", mode="before")
+    @classmethod
+    def _recalculation_interval(cls, value: object) -> int:
+        return _strict_integer(value, 60, 86400)
+
+    @field_validator("account_access_retry_interval_seconds", mode="before")
+    @classmethod
+    def _retry_interval(cls, value: object) -> int:
+        return _strict_integer(value, 10, 86400)
+
+
+# The four variables of the service identity (spec 015, research R9): all of them or none.
+SERVICE_IDENTITY_VARIABLES = (
+    "AUTH0_DOMAIN",
+    "AUTH0_AUDIENCE",
+    "AUTH0_M2M_CLIENT_ID",
+    "AUTH0_M2M_CLIENT_SECRET",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceIdentity:
+    """The client credentials of this service's own identity in Auth0 (spec 015, research R9).
+
+    `repr` hides the secret, so it never reaches a log by accident.
+    """
+
+    domain: str
+    audience: str
+    client_id: str
+    client_secret: str = field(repr=False)
+    timeout_seconds: float = 5.0
+
+
+class ServiceIdentitySettings(BaseSettings):
+    """The Auth0 machine-to-machine client of this service (spec 015, FR-016; research R9).
+
+    Optional and all-or-none: without any of the four variables the service starts (and warns) and the
+    account access is not sent to the users API; with only some of them it does not start. The secret is
+    a `SecretStr`, never printed. `AUTH0_DOMAIN` is a host name, without scheme or path.
+    """
+
+    auth0_domain: str | None = None
+    auth0_audience: str | None = None
+    auth0_m2m_client_id: str | None = None
+    auth0_m2m_client_secret: SecretStr | None = None
+    auth0_m2m_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    @field_validator("auth0_domain")
+    @classmethod
+    def _host_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        host = valid_host(value.strip())
+        if host is None:
+            # The message never includes the value, like the other settings.
+            raise ValueError("The Auth0 domain is a host name, without scheme, port or path")
+        return host
+
+
+def service_identity_from(settings: ServiceIdentitySettings) -> ServiceIdentity | None:
+    """The service identity, or `None` when none of its four variables is set.
+
+    Raises `InvalidSettingsError` (missing) with the variables that are absent when only some are set.
+    """
+    values = {
+        "AUTH0_DOMAIN": settings.auth0_domain,
+        "AUTH0_AUDIENCE": settings.auth0_audience,
+        "AUTH0_M2M_CLIENT_ID": settings.auth0_m2m_client_id,
+        "AUTH0_M2M_CLIENT_SECRET": (
+            None
+            if settings.auth0_m2m_client_secret is None
+            else settings.auth0_m2m_client_secret.get_secret_value()
+        ),
+    }
+    missing = tuple(name for name, value in values.items() if not value)
+    if len(missing) == len(values):
+        return None
+    if missing:
+        raise InvalidSettingsError(missing, missing=True)
+    return ServiceIdentity(
+        domain=values["AUTH0_DOMAIN"],  # type: ignore[arg-type]
+        audience=values["AUTH0_AUDIENCE"],  # type: ignore[arg-type]
+        client_id=values["AUTH0_M2M_CLIENT_ID"],  # type: ignore[arg-type]
+        client_secret=values["AUTH0_M2M_CLIENT_SECRET"],  # type: ignore[arg-type]
+        timeout_seconds=settings.auth0_m2m_timeout_seconds,
+    )
+
+
+SERVICE_IDENTITY_MISSING_WARNING = (
+    "The service identity is not configured (AUTH0_DOMAIN, AUTH0_AUDIENCE, AUTH0_M2M_CLIENT_ID, "
+    "AUTH0_M2M_CLIENT_SECRET): the account access is not sent to the users API and the periodic "
+    "recalculation cannot list the organizations of the clinics API"
+)
 
 
 class CorsSettings(BaseSettings):
@@ -572,6 +711,17 @@ def get_payments_settings() -> PaymentsSettings:
 def get_billing_settings() -> BillingSettings:
     # Read once: changing the variable needs a restart of the service (FR-039).
     return BillingSettings()
+
+
+@lru_cache
+def get_account_status_settings() -> AccountStatusSettings:
+    # Read once: changing a variable needs a restart of the service (spec 015).
+    return AccountStatusSettings()
+
+
+@lru_cache
+def get_service_identity_settings() -> ServiceIdentitySettings:
+    return ServiceIdentitySettings()
 
 
 @lru_cache

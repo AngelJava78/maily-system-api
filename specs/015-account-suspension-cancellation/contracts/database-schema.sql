@@ -73,7 +73,7 @@ CREATE TABLE account_access_notifications (
 );
 
 CREATE INDEX account_access_notifications_pending_idx
-	ON account_access_notifications (last_attempt_at NULLS FIRST) WHERE status = 'pending';
+	ON account_access_notifications (last_attempt_at) WHERE status = 'pending';
 
 CREATE TRIGGER account_access_notifications_set_updated_at
 	BEFORE UPDATE ON account_access_notifications

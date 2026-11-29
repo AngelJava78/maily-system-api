@@ -41,6 +41,7 @@ CHARGE_COLUMNS = {
     "plan",
     "concept",
     "payment_method",
+    "initiated_at",  # spec 015-account-suspension-cancellation (research R2)
     "settles_due_at",
     "attempt",
     "status",

@@ -119,7 +119,10 @@ coordina y **no se renombran**.
   `last_attempt_at` y `confirmed_at`. Regla del Notifier (`src/services/account_access_notifier.py`):
   1. Tras cada cálculo (consulta, inicio de pago, cancelar, reanudar, recálculo), si los tres valores difieren
      de los guardados (o no hay fila), se guarda el cálculo nuevo con `computed_at = reloj` y `pending`
-     (`INSERT … ON CONFLICT DO UPDATE … WHERE` los valores cambian y el `computed_at` guardado es menor).
+     (`INSERT … ON CONFLICT DO UPDATE … WHERE` los valores cambian y el `computed_at` guardado no es
+     posterior). El `computed_at` guardado **siempre crece** (`GREATEST(nuevo, guardado + 1 µs)`): Usuarios
+     ignora un aviso cuyo `computed_at` no es posterior al que tiene (spec 025, FR-004), así que dos cálculos
+     distintos en el mismo instante no pueden perderse.
   2. Si cambió, se envía en ese momento (síncrono, con el tiempo máximo de Usuarios); si Usuarios confirma
      (204), la fila pasa a `confirmed` **solo si su `computed_at` sigue siendo el enviado**
      (compare-and-swap); si no, queda `pending` con un intento más. Nunca falla la operación del Dueño.
@@ -294,7 +297,15 @@ coordina y **no se renombran**.
   códigos de error (28 → 29) y la versión (`4.1.0` → `4.2.0`) en las pruebas que los fijan; la matriz de
   permisos (`EXPECTED_PERMISSIONS`, `ME_BASED_OPERATIONS`); las constantes de la colección de Postman
   (operaciones, carpetas, alcance de escritura); las claves exactas de la respuesta de la consulta en las
-  pruebas que la fijan (9 → 15); la pila e2e (variable obligatoria nueva).
+  pruebas que la fijan (9 → 15); la pila e2e (variable obligatoria nueva, tarea apagada y las cuatro
+  `AUTH0_*` vacías para no heredar las del `.env` de quien la corre); y la guardiana de secretos de
+  `tests/postman/` (`test_no_file_of_the_postman_folder_holds_a_token_or_a_secret`), que admite solo la línea
+  exacta `AUTH0_M2M_CLIENT_SECRET: ""` de la pila e2e (el nombre de la variable vacía; cualquier valor seguiría
+  fallando).
+- **Hallazgo de la implementación**: una escritura que no cambia nada hace `rollback` y caduca las instancias
+  de la sesión; por eso la vista se arma **antes** de avisar (si no, leer el periodo después del aviso exige
+  E/S fuera del contexto async: `MissingGreenlet`). Y el `ON CONFLICT` del índice único parcial necesita el
+  predicado literal (`outcome = 'active'`), no un parámetro.
 
 ## R20. Postman
 

@@ -171,14 +171,19 @@ tráfico) y *liveness* no (no se reinicia el contenedor).
 
 Spec [`010-subscription-periods`](specs/010-subscription-periods/spec.md): esta API es la dueña, por
 organización cliente de MailySoft, de su **periodo de prueba** y de **la fecha de su siguiente pago**, y se
-lo informa a la aplicación para que muestre cuánto tiempo le falta y lleve a la persona a pagar. Solo
-informa y cobra: **no bloquea ni suspende el acceso** al vencer. Contrato en
-[`openapi-subscription-periods.yaml`](specs/010-subscription-periods/contracts/openapi-subscription-periods.yaml).
+lo informa a la aplicación para que muestre cuánto tiempo le falta y lleve a la persona a pagar. Desde la
+spec 015 también **decide el estado de la cuenta** (suspensión por falta de pago y cancelación del plan,
+sección siguiente). Contrato en
+[`openapi-subscription-periods.yaml`](specs/010-subscription-periods/contracts/openapi-subscription-periods.yaml)
+y [`api-contract.md`](specs/015-account-suspension-cancellation/contracts/api-contract.md).
 
 | Operación | Método y ruta | Permiso |
 |---|---|---|
 | `get_subscription_period` | `GET /api/v1/subscription-periods/{organization_id}` | `subscription_periods:read` |
 | `create_subscription_payment` | `POST /api/v1/subscription-periods/{organization_id}/payments` | `subscription_periods:write` |
+| `list_subscription_charges` | `GET /api/v1/subscription-periods/{organization_id}/charges` | `subscription_periods:read` |
+| `create_subscription_cancellation` | `POST /api/v1/subscription-periods/{organization_id}/cancellation` | `subscription_periods:write` |
+| `delete_subscription_cancellation` | `DELETE /api/v1/subscription-periods/{organization_id}/cancellation` | `subscription_periods:write` |
 
 - **Quién**: la persona **Dueña** de la organización (rol Owner), con su token. Que la organización es suya lo
   comprueba el API de clínicas: la de otra persona y una que no existe responden el mismo 404.
@@ -215,9 +220,57 @@ informa y cobra: **no bloquea ni suspende el acceso** al vencer. Contrato en
   `PAYMENTS_RETURN_URL`).
 
 > **Importante**: sin las direcciones del API de usuarios, del de clínicas y del de pagos, ni la fecha de
-> corte (`BILLING_CUTOFF_AT`), el servicio **no arranca**, y si el API de usuarios no responde, **todas** las
-> operaciones devuelven 503 (la documentación sigue pública). Para desarrollar sin esos servicios, usa las
-> simulaciones de la pila de pruebas de punta a punta (más abajo).
+> corte (`BILLING_CUTOFF_AT`) ni la de entrada en vigor del estado de la cuenta
+> (`ACCOUNT_RESTRICTIONS_START_AT`), el servicio **no arranca**, y si el API de usuarios no responde,
+> **todas** las operaciones devuelven 503 (la documentación sigue pública). Para desarrollar sin esos
+> servicios, usa las simulaciones de la pila de pruebas de punta a punta (más abajo).
+
+### Estado de la cuenta: suspensión por falta de pago y cancelación del plan
+
+Spec [`015-account-suspension-cancellation`](specs/015-account-suspension-cancellation/spec.md): esta API ya
+no solo informa y cobra: **decide** el estado de la cuenta de cada organización y la fecha de cada cambio, y
+se las informa a **Usuarios**, que es quien aplica el acceso en cada petición de cualquier servicio (spec 025
+de Usuarios). Esta API no bloquea ninguna petición por sí misma.
+
+- **Suspendida por falta de pago** (`account_status` = `suspended`): sin un pago aplicado, la cuenta queda en
+  **solo lectura** (`access` = `read_only`) en su fecha de pago (`payment_due_at`) —o **72 horas después** si
+  había un cobro pendiente iniciado antes de esa fecha (por ejemplo, una ficha de OXXO)— y **sin acceso**
+  (`blocked`) un mes calendario después de la fecha de pago, sin importar la gracia. Iniciar un pago después
+  de la fecha no devuelve el acceso: solo un pago aplicado (que mueve la fecha de pago) lo devuelve.
+- **Cancelada** (`cancelled`): el Dueño cancela con `POST …/cancellation` (cuerpo opcional
+  `{"reason": "…"}`, de 1 a 500 caracteres). Surte efecto **cuando termina lo que ya pagó** (o la prueba) y
+  hasta entonces la cuenta opera normalmente; sin nada pagado es inmediata. Repetirla devuelve la misma
+  cancelación (200). Antes de su fecha se reanuda sin costo con `DELETE …/cancellation` (sin cancelación,
+  200 sin cambios). Desde su fecha la cuenta queda sin acceso (sin pasar por solo lectura) y cancelar o
+  reanudar responde 409 `already_cancelled`.
+- **De las dos se vuelve pagando**: un cobro aplicado termina cualquier cancelación («por pago») y, si llegó
+  después de la fecha de pago, empieza un periodo nuevo desde la aprobación (FR-029 de la spec 010).
+- **La consulta del periodo** trae además `account_status`, `access`, `read_only_from`, `blocked_from`
+  (fechas futuras para avisar con anticipación), `cancels_at` y `cancellation_reason`; cancelar y reanudar
+  responden la misma representación.
+- **Entrada en vigor** (`ACCOUNT_RESTRICTIONS_START_AT`, obligatoria): antes de esa fecha ninguna cuenta
+  queda restringida; una organización ya vencida pasa a solo lectura en ella y sin acceso un mes después. En
+  el primer despliegue debe valer el instante del despliegue o uno posterior.
+- **Aviso a Usuarios**: cada vez que las fechas o el motivo cambian (al consultar, iniciar un pago, aplicar
+  o cerrar un cobro, cancelar o reanudar) se envía
+  `PUT {USERS_API_BASE_URL}/api/v1/tenants/{tenant_id}/account-access` con
+  `{"read_only_from", "blocked_from", "reason", "computed_at"}`. Lo que Usuarios no confirma (204) queda
+  pendiente en `account_access_notifications` y se reintenta; la operación del Dueño nunca falla por eso.
+- **Identidad de servicio**: para avisar a Usuarios y listar las organizaciones de Clínicas, esta API usa
+  su propia aplicación Machine-to-Machine de Auth0 (`AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH0_M2M_CLIENT_ID`,
+  `AUTH0_M2M_CLIENT_SECRET`; las cuatro juntas o ninguna). El token se guarda solo en memoria hasta poco
+  antes de vencer. Sin ella el servicio arranca con una advertencia y los avisos quedan pendientes. Es la
+  única comunicación de esta API con Auth0 (desviación justificada del Principio VIII, plan C1): el token de
+  cada persona se sigue reenviando sin verificarlo.
+- **Recálculo en segundo plano**: una tarea del proceso recalcula todas las organizaciones de Clínicas cada
+  `ACCOUNT_STATUS_RECALCULATION_INTERVAL_SECONDS` (6 h por omisión; al menos una vez al día): crea el
+  registro de las que nadie ha consultado, revisa sus cobros pendientes en Pagos (con
+  `PAGOS_API_SERVICE_TOKEN`) y avisa lo que cambió; cada `ACCOUNT_ACCESS_RETRY_INTERVAL_SECONDS` (5 min)
+  reintenta los avisos pendientes. `ACCOUNT_STATUS_JOB_ENABLED=false` la apaga (las pruebas la apagan).
+- **Pasos fuera del código** ([consumed-contracts.md](specs/015-account-suspension-cancellation/contracts/consumed-contracts.md)):
+  crear la aplicación M2M en Auth0; darla de alta en Usuarios (`<client_id>@clients`) con el rol de Sistema
+  «System API Service» (`account_access:update`, `account_access:read`, `organizations:read`); definir
+  `ACCOUNT_RESTRICTIONS_START_AT` en cada ambiente; aplicar la migración 0013.
 
 ### Cobro de suscripciones de clínica contra Mercado Pago
 
@@ -280,12 +333,21 @@ Copia `.env.example` a `.env` (no se versiona). Variables del servicio:
 | `PAGOS_API_BASE_URL` | sí | — | Dirección de `mailySoft-pagos` para el cobro de clínicas, sin barra final |
 | `PAYMENTS_API_BASE_URL` | sí | — | Dirección del API de pagos para los periodos de suscripción, sin barra final (misma `mailySoft-pagos`; variable separada porque cada feature construye su propio cliente) |
 | `BILLING_CUTOFF_AT` | sí | — | Fecha de corte, ISO 8601 con zona (`2026-11-18T00:00:00Z`): ningún primer periodo de prueba empieza antes. En el primer despliegue, el instante del despliegue: así las organizaciones que ya existen no quedan vencidas de golpe (las que tengan un plan sin prueba vencen ese día; una fecha posterior les da margen). Un cambio requiere reiniciar |
+| `ACCOUNT_RESTRICTIONS_START_AT` | sí | — | Entrada en vigor del estado de la cuenta (spec 015), ISO 8601 con zona: antes de ella ninguna cuenta queda restringida; una organización con la fecha de pago anterior pasa a solo lectura en ella y sin acceso un mes después. En el primer despliegue, el instante del despliegue o uno posterior. Un cambio requiere reiniciar |
 | `USERS_API_TIMEOUT_SECONDS` | no | `5` | Tiempo máximo total de cada llamada (mayor que 0, hasta 30) |
 | `CLINICS_API_TIMEOUT_SECONDS` | no | `5` | Ídem, para el API de clínicas |
 | `PAGOS_API_TIMEOUT_SECONDS` | no | `5` | Ídem, para `mailySoft-pagos` (cobro de clínicas) |
 | `PAGOS_API_SERVICE_TOKEN` | no | — | Token de una cuenta de servicio con `payments:read`, usado solo para sincronizar un cobro `pending` al consultarlo; sin él, esa sincronización se omite (nunca impide arrancar) |
 | `PAYMENTS_API_TIMEOUT_SECONDS` | no | `5` | Ídem, para el API de pagos (periodos de suscripción) |
 | `PAYMENTS_RETURN_URL` | no | — | Dirección `https` de la pantalla de pago del frontend (`https://…/payment`) a la que Mercado Pago regresa a la persona cuando su pago se aprueba (spec 011). Vacía en el desarrollo local (Mercado Pago no acepta direcciones locales). Sin usuario ni contraseña, sin fragmento y nunca local ni de una red privada, o el servicio no arranca. Su origen debe estar en `CHECKOUT_RETURN_ALLOWED_ORIGINS` de Pagos. Un cambio requiere reiniciar |
+| `ACCOUNT_STATUS_JOB_ENABLED` | no | `true` | Enciende la tarea en segundo plano del estado de la cuenta (recálculo y reintentos de avisos a Usuarios) |
+| `ACCOUNT_STATUS_RECALCULATION_INTERVAL_SECONDS` | no | `21600` | Cada cuántos segundos se recalculan todas las organizaciones (entero de 60 a 86400) |
+| `ACCOUNT_ACCESS_RETRY_INTERVAL_SECONDS` | no | `300` | Cada cuántos segundos se reintentan los avisos pendientes a Usuarios (entero de 10 a 86400) |
+| `AUTH0_DOMAIN` | no (las cuatro juntas) | — | Dominio de Auth0 de la identidad de servicio, sin `https://` (`dev-xxxx.us.auth0.com`) |
+| `AUTH0_AUDIENCE` | no (las cuatro juntas) | — | Audiencia del API de la plataforma para el token de la identidad de servicio |
+| `AUTH0_M2M_CLIENT_ID` | no (las cuatro juntas) | — | `client_id` de la aplicación Machine-to-Machine de esta API |
+| `AUTH0_M2M_CLIENT_SECRET` | no (las cuatro juntas) | — | Su secreto; nunca se muestra ni se registra. Con solo algunas de las cuatro el servicio no arranca; sin ninguna arranca con una advertencia y no avisa a Usuarios |
+| `AUTH0_M2M_TIMEOUT_SECONDS` | no | `5` | Tiempo máximo total de la petición del token a Auth0 (mayor que 0, hasta 30) |
 | `CORS_ALLOWED_ORIGINS` | no | vacía | Sitios web del Front que pueden llamar desde el navegador (lista separada por comas); vacía = ninguno. El origen del Front que consulta y paga las suscripciones va aquí: no hay otra variable de CORS |
 | `DASHBOARD_RECENT_CLINICS_LIMIT` | no | `5` | Clínicas recientes del dashboard cuando no se envía `limit`: solo `3`, `5` o `10` (cualquier otro valor impide arrancar). Un cambio requiere reiniciar |
 | `HEALTH_CHECK_TIMEOUT_SECONDS` | no | `3` | Tiempo máximo de cada llamada a un componente monitoreado (entero de 1 a 10) |
@@ -399,9 +461,10 @@ simulaciones de sus dependencias: la de **suscripciones** (las 6 operaciones y l
 404, 409, 422 y 503), la del **dashboard** (`get_dashboard`: el resumen, `limit`, el orden y los errores 401,
 403, 422 y 503; es de solo lectura) y la de **salud** (las 10 operaciones de salud: el contrato público, el
 registro de componentes, componentes caídos y los errores 401, 403, 404, 409, 422 y 503) y la de **periodos de
-suscripción** (las 2 operaciones: consultar en prueba, vencida, sin prueba, sin cobro y anual; iniciar el pago;
-el pago aprobado que mueve la fecha una sola vez, el rechazado, el de otro importe y el creado por otra vía; el
-control de acceso y la degradación de Clínicas y de Pagos). Con el reloj real y la antigüedad de cada
+suscripción** (las 5 operaciones: consultar en prueba, vencida, sin prueba y anual; iniciar el pago;
+el historial de cobros; el pago aprobado que mueve la fecha una sola vez, el rechazado, el de otro importe y el
+creado por otra vía; el control de acceso y la degradación de Clínicas y de Pagos; y, desde la spec 015,
+cancelar y reanudar el plan con el estado de la cuenta). Con el reloj real y la antigüedad de cada
 organización fijada en la simulación, no necesita mover el reloj. **Complementan a
 pytest, que sigue siendo la puerta de calidad; no lo sustituyen.** No necesitan cuenta de Postman ni envían nada a servicios externos. Viven en `tests/postman/` y
 se ejecutan con [Newman](https://github.com/postmanlabs/newman).
@@ -591,12 +654,15 @@ src/
 ├── routers/           # endpoints HTTP: solo validan, llaman a un Service y serializan
 ├── services/          # reglas de negocio y autorización; la salud (`health_service.py`, `health_schedule.py`,
 │                      # `health_state.py`), el registro de componentes (`monitored_component_service.py`) y
-│                      # los periodos de suscripción (`billing_rules.py`, `subscription_period_service.py`)
+│                      # los periodos de suscripción (`billing_rules.py`, `subscription_period_service.py`) y el
+│                      # estado de la cuenta (`account_rules.py`, `account_access_notifier.py`,
+│                      # `account_status_recalculation.py`, `account_status_job.py`)
 ├── repositories/      # acceso a datos (únicas consultas SQL)
 ├── integrations/      # clientes del API de usuarios, del de clínicas y de mailySoft-pagos (`payments_api.py`,
 │                      # compartido entre el cobro de clínicas y los periodos de suscripción), y el puerto de
 │                      # datos del dashboard (`dashboard_source.py`) con su fuente ficticia de la Fase 1; y el
-│                      # cliente de los chequeos de salud (`health_probe.py`) con el contrato v1 (`health_contract.py`)
+│                      # cliente de los chequeos de salud (`health_probe.py`) con el contrato v1 (`health_contract.py`);
+│                      # y el token de la identidad de servicio en Auth0 (`service_identity.py`, spec 015)
 ├── dtos/              # esquemas de entrada y salida (Pydantic)
 ├── database/          # engine y sesiones async
 ├── models/            # modelos SQLAlchemy (sin lógica de negocio)
@@ -605,7 +671,8 @@ src/
 alembic/versions/      # 0001 esquema, 0002 catálogo de estatus, 0003 corrección de suscripciones, 0004 registro
                        # de componentes, 0005 tipo de suscripción, 0006 límite de clínicas, 0007 módulos de
                        # suscripción, 0008 historial de cobros de suscripciones de clínica, 0009 periodos de
-                       # suscripción y sus cobros
+                       # suscripción y sus cobros, 0010-0011 plan, concepto y método de los cobros, 0012
+                       # precios mayores que 0 y 0013 inicio de cada cobro, cancelaciones y avisos a Usuarios
 tests/unit/            # sin base de datos (DTOs, Services, seguridad, configuración, capas)
 tests/integration/     # PostgreSQL real (esquema, migraciones y Repositories)
 tests/contract/        # la API por HTTP, el documento OpenAPI, la cobertura de permisos y las colecciones de Postman
@@ -613,6 +680,7 @@ tests/contract/        # la API por HTTP, el documento OpenAPI, la cobertura de 
 tests/dashboard_support.py   # fuente de datos doble y ayudas de las pruebas del dashboard
 tests/health_support.py     # reloj, transporte con fallas y ayudas de las pruebas de salud
 tests/billing_support.py    # dobles y ayudas de las pruebas de los periodos de suscripción
+tests/account_support.py    # dobles de la bandeja de avisos, de Usuarios y del token de servicio (spec 015)
 tests/stubs/           # simulaciones del API de usuarios, del API de clínicas, de mailySoft-pagos (compartida
                        # entre el cobro de clínicas y los periodos de suscripción) y de los componentes monitoreados
 tests/postman/         # colecciones (suscripciones, dashboard, salud y periodos), entornos y pila aislada de las pruebas de

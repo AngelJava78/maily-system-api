@@ -5,19 +5,21 @@ stack runs it with `uvicorn app:app --app-dir /stub`. The state lives in memory 
 process. Every fault body carries the marker `SECRETO-INTERNO` so the tests can check that the details
 of another service never reach the clients of the subscriptions API.
 
-It imitates the two operations the subscriptions API consumes (`GET /api/v1/authorization/check` and
-`GET /api/v1/modules`) and offers a test-only surface under `/__test__/`. The clinic-module keys are
+It imitates the operations the subscriptions API consumes (`GET /api/v1/authorization/check`,
+`GET /api/v1/authorization/me`, `GET /api/v1/modules` and, since spec 015,
+`PUT /api/v1/tenants/{tenant_id}/account-access`) and offers a test-only surface under `/__test__/`. The clinic-module keys are
 this stub's own test data (spec 009: no clinic-module catalog lives in `src/` any more), chosen to
 match the real catalog's current shape.
 """
 
 import asyncio
 import re
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 PERMISSION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
@@ -37,7 +39,10 @@ FAULT_MODES = (
     "unauthorized_unreadable",
     "unauthorized_unknown",
 )
-FAULT_OPERATIONS = ("check", "modules", "me")
+# `account_access` (spec 015): the registry of the account access of an organization.
+FAULT_OPERATIONS = ("check", "modules", "me", "account_access")
+ACCOUNT_ACCESS_KEYS = {"read_only_from", "blocked_from", "reason", "computed_at"}
+ACCOUNT_ACCESS_REASONS = (None, "non_payment", "cancelled")
 
 # This stub's own test data (spec 009, research R7): the 18 real clinic-module keys, not a mirror
 # of any list in src/ (there is none any more). "scheduling" is deliberately not one of them: it
@@ -141,6 +146,8 @@ def create_stub_app() -> FastAPI:
         "faults": [],
         "calls": [],
         "modules": default_modules(),
+        # spec 015: the account access registered per tenant (the newest computed_at wins).
+        "account_access": {},
     }
     app.add_middleware(_RecordCalls, state=state)
 
@@ -231,6 +238,62 @@ def create_stub_app() -> FastAPI:
             "password_change_required": entry["password_change_required"],
         }
 
+    @app.put("/api/v1/tenants/{tenant_id}/account-access")
+    async def put_account_access(tenant_id: str, request: Request):
+        """Spec 025 of the users API, as agreed: 204 when registered or when a newer one is kept."""
+        fault = take_fault("account_access")
+        if fault is not None:
+            mode = fault["mode"]
+            if mode == "unavailable":
+                return error(503, "authentication_unavailable")
+            if mode == "forbidden":
+                return error(403, "permission_denied")
+            if mode == "unauthorized_unknown":
+                return error(401, "invalid_token")
+            if mode == "unprocessable":
+                return error(422, "validation_error")
+            if mode == "rate_limited":
+                return error(429, "rate_limited")
+            if mode == "redirect":
+                return RedirectResponse("http://evil.test/steal", status_code=307)
+            if mode == "slow":
+                await asyncio.sleep(fault["delay_seconds"])
+
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return error(401, "unauthenticated")
+        entry = state["tokens"].get(token.strip())
+        if entry is None:
+            return error(401, "invalid_token")
+        if "account_access:update" not in entry["permissions"]:
+            return error(403, "permission_denied")
+        try:
+            body = await request.json()
+            assert isinstance(body, dict) and set(body) == ACCOUNT_ACCESS_KEYS
+            read_only_from, blocked_from = body["read_only_from"], body["blocked_from"]
+            moments = [
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+                for value in (read_only_from, blocked_from, body["computed_at"])
+                if value is not None
+            ]
+            assert all(moment.utcoffset() is not None for moment in moments)
+            assert body["computed_at"] is not None and body["reason"] in ACCOUNT_ACCESS_REASONS
+            dates = [d for d in (read_only_from, blocked_from) if d is not None]
+            assert (body["reason"] is None) == (not dates)
+            if read_only_from is not None and blocked_from is not None:
+                assert moments[0] <= moments[1]
+        except (AssertionError, ValueError, AttributeError, TypeError):
+            return error(422, "validation_error")
+        stored = state["account_access"].get(tenant_id)
+        computed_at = datetime.fromisoformat(body["computed_at"].replace("Z", "+00:00"))
+        if stored is None or computed_at > datetime.fromisoformat(stored["computed_at"].replace("Z", "+00:00")):
+            state["account_access"][tenant_id] = body
+        return Response(status_code=204)
+
+    @app.get("/__test__/account-access")
+    async def registered_account_access():
+        return state["account_access"]
+
     @app.get("/api/v1/modules")
     async def list_modules(request: Request, type_id: int | None = None, status_id: int | None = None):
         fault = take_fault("modules")
@@ -311,6 +374,7 @@ def create_stub_app() -> FastAPI:
         state["faults"].clear()
         state["calls"].clear()
         state["modules"] = default_modules()
+        state["account_access"].clear()
         return {"reset": True}
 
     return app

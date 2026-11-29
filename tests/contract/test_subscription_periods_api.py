@@ -28,6 +28,14 @@ BODY_KEYS = {
     "currency",
     "payment_in_progress",
 }
+# spec 015-account-suspension-cancellation: six more keys, the status of the account. The scenarios of
+# spec 010 compare the nine of before; tests/contract/test_account_cancellation_api.py covers the six.
+ACCOUNT_KEYS = {"account_status", "access", "read_only_from", "blocked_from", "cancels_at", "cancellation_reason"}
+
+
+def spec_010_fields(body: dict) -> dict:
+    """The nine keys of spec 010 of a period body (the six of spec 015 are checked elsewhere)."""
+    return {key: value for key, value in body.items() if key in BODY_KEYS}
 
 
 @pytest.fixture
@@ -60,8 +68,8 @@ async def test_scenario_1_an_organization_in_trial(billing_api: BillingApi, plan
     response = await billing_api.get_period()
 
     assert response.status_code == 200
-    assert response.json() == trial_body(plan_id)
-    assert set(response.json()) == BODY_KEYS
+    assert spec_010_fields(response.json()) == trial_body(plan_id)
+    assert set(response.json()) == BODY_KEYS | ACCOUNT_KEYS
 
 
 async def test_scenario_9_the_answer_is_not_cached_and_the_dates_are_in_utc(billing_api: BillingApi, plan_id: int):
@@ -78,7 +86,7 @@ async def test_scenario_2_the_same_organization_overdue(billing_api: BillingApi,
 
     body = (await billing_api.get_period()).json()
 
-    assert body == trial_body(plan_id, state="overdue", days_remaining=-5)
+    assert spec_010_fields(body) == trial_body(plan_id, state="overdue", days_remaining=-5)
 
 
 @pytest.mark.parametrize(
@@ -356,7 +364,7 @@ async def test_scenario_1_a_payment_approved_during_the_trial_moves_the_date_and
 
     body = (await billing_api.get_period()).json()
 
-    assert body == trial_body(
+    assert spec_010_fields(body) == trial_body(
         plan_id,
         state="trial",
         payment_due_at="2027-01-04T15:30:00Z",
@@ -534,7 +542,7 @@ async def test_story_5_scenario_1_a_new_plan_with_other_trial_days_keeps_the_end
 
     body = (await billing_api.get_period()).json()
 
-    assert body == trial_body(
+    assert spec_010_fields(body) == trial_body(
         other,
         subscription={"id": other, "name": "Plan Consultorio"},
         amount="799.00",

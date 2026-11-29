@@ -1,8 +1,8 @@
-"""Responses of the subscription periods (spec 010, data-model.md section 6).
+"""Responses of the subscription periods (spec 010, data-model.md section 6) and the request to cancel.
 
-The nine fields of `SubscriptionPeriodRead` are mandatory: the key is always in the JSON, with its value
-or with `null` when there is no such value (no trial, no payment date, no days, a charge that could not
-be verified). The dates are ISO 8601 in UTC with `Z`; the amounts are text with two decimals, like the
+The fifteen fields of `SubscriptionPeriodRead` (the nine of spec 010 and the six of the account status of
+spec 015) are mandatory: the key is always in the JSON, with its value or with `null` when there is no such
+value (no trial, a charge that could not be verified, no cancellation in force). The dates are ISO 8601 in UTC with `Z`; the amounts are text with two decimals, like the
 prices of the catalog. No field here can carry a token, the identifier of a payment or anything that
 belongs to another API (FR-042).
 """
@@ -14,9 +14,15 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from src.messages import CANCELLATION_REASON_INVALID_MESSAGE
+
 # [spec 016-positive-plan-prices] Every plan costs more than 0.00: there is no `no_charge` state.
 PeriodStateName = Literal["trial", "current", "overdue"]
 BillingPeriodName = Literal["monthly", "annual"]
+# [spec 015-account-suspension-cancellation] The status of the account and the access that Usuarios applies.
+AccountStatusName = Literal["active", "suspended", "cancelled"]
+AccessName = Literal["full", "read_only", "blocked"]
+CANCELLATION_REASON_MAX_LENGTH = 500
 
 
 def _two_decimals(value: Decimal) -> str:
@@ -42,8 +48,9 @@ class SubscriptionPeriodRead(BaseModel):
         json_schema_extra={
             "description": (
                 "Estado del periodo de una organización: en qué punto está su prueba, cuándo toca "
-                "pagar y cuánto. Los nueve campos siempre están presentes; los que no aplican valen "
-                "`null`."
+                "pagar y cuánto, y el estado de su cuenta: si opera normalmente, en solo lectura o sin "
+                "acceso, y desde cuándo. Los quince campos siempre están presentes; los que no aplican "
+                "valen `null`."
             )
         }
     )
@@ -95,8 +102,54 @@ class SubscriptionPeriodRead(BaseModel):
         ),
         examples=[False],
     )
+    account_status: AccountStatusName = Field(
+        description=(
+            "Estado de la cuenta ahora: `active` (opera normalmente), `suspended` (no pagó: solo "
+            "lectura y, un mes después de la fecha de pago, sin acceso) o `cancelled` (el Dueño "
+            "canceló y ya terminó lo pagado: sin acceso). De `suspended` y `cancelled` se vuelve "
+            "pagando."
+        ),
+        examples=["active"],
+    )
+    access: AccessName = Field(
+        description=(
+            "Acceso que Usuarios aplica ahora a las personas de la organización: `full`, "
+            "`read_only` o `blocked` (el Dueño conserva lo necesario para pagar)."
+        ),
+        examples=["full"],
+    )
+    read_only_from: AwareDatetime | None = Field(
+        description=(
+            "Desde cuándo la cuenta queda en solo lectura, en ISO 8601 con zona horaria UTC (puede "
+            "estar en el futuro, para avisar con anticipación): la fecha de pago, o 72 horas después "
+            "si había un cobro pendiente iniciado antes. Con una cancelación vigente es `cancels_at`."
+        ),
+        examples=["2026-12-01T18:00:00Z"],
+    )
+    blocked_from: AwareDatetime | None = Field(
+        description=(
+            "Desde cuándo la cuenta queda sin acceso, en ISO 8601 con zona horaria UTC: un mes "
+            "calendario después de la fecha de pago. Con una cancelación vigente es `cancels_at`."
+        ),
+        examples=["2027-01-01T18:00:00Z"],
+    )
+    cancels_at: AwareDatetime | None = Field(
+        description=(
+            "Fecha de efecto de la cancelación vigente, en ISO 8601 con zona horaria UTC: cuando "
+            "termina lo pagado (o la prueba), o el momento de la solicitud si no había nada pagado. "
+            "`null` sin una cancelación vigente."
+        ),
+        examples=[None],
+    )
+    cancellation_reason: str | None = Field(
+        description=(
+            "Motivo que escribió el Dueño al cancelar. `null` sin una cancelación vigente o si no "
+            "escribió ninguno."
+        ),
+        examples=[None],
+    )
 
-    @field_validator("trial_ends_at", "payment_due_at")
+    @field_validator("trial_ends_at", "payment_due_at", "read_only_from", "blocked_from", "cancels_at")
     @classmethod
     def _in_utc(cls, value: AwareDatetime | None) -> AwareDatetime | None:
         return None if value is None else value.astimezone(UTC)
@@ -240,3 +293,32 @@ class SubscriptionChargesPageRead(BaseModel):
     page: int = Field(description="Número de página que se pidió (1 es la primera).", examples=[1], ge=1)
     page_size: int = Field(description="Cuántos cobros hay como máximo en una página.", examples=[10], ge=1)
     total_pages: int = Field(description="Cuántas páginas hay en total.", examples=[1], ge=0)
+
+
+# --- spec 015: the request to cancel ---
+
+
+class SubscriptionCancellationCreate(BaseModel):
+    """The optional body of `POST …/cancellation` (spec 015, FR-007): a free-text reason, nothing else."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        json_schema_extra={
+            "description": (
+                "Datos opcionales para cancelar: el motivo. No se admiten campos desconocidos; sin "
+                "cuerpo o con `{}` se cancela sin motivo."
+            )
+        },
+    )
+
+    reason: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=CANCELLATION_REASON_MAX_LENGTH,
+        description=(
+            "Motivo de la cancelación, de 1 a 500 caracteres sin contar los espacios de los extremos "
+            "(se guarda sin ellos). Opcional: `null` o ausente es «sin motivo»."
+        ),
+        examples=["Cerramos la clínica a fin de año."],
+    )
