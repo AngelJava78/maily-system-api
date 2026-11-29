@@ -34,6 +34,7 @@ async def add_and_commit(session: AsyncSession, name: str, price: str = "100", s
     [
         ("   ", "1", 1, "23514", "subscriptions_name_check"),
         ("Neg", "-1", 1, "23514", "subscriptions_monthly_price_check"),
+        ("Zero", "0", 1, "23514", "subscriptions_monthly_price_check"),  # spec 016
         ("Huge", "100000000", 1, "22003", None),
         ("Status", "1", 99, "23503", "subscriptions_status_id_fkey"),
     ],
@@ -83,6 +84,7 @@ async def test_twenty_other_features_are_accepted(db_session: AsyncSession):
     ("column", "value", "constraint"),
     [
         ("annual_price", Decimal("-1"), "subscriptions_annual_price_check"),
+        ("annual_price", Decimal("0"), "subscriptions_annual_price_check"),  # spec 016
         ("trial_days", -1, "subscriptions_trial_days_check"),
         ("trial_days", 3651, "subscriptions_trial_days_check"),
         ("consulting_rooms_limit", -1, "subscriptions_consulting_rooms_limit_check"),

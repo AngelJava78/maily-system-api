@@ -23,7 +23,7 @@ cambio que quita casos: sin permisos, endpoints ni variables de entorno nuevos.
 
 **Storage**: PostgreSQL 17; migración `0012_positive_plan_prices.py`: verifica que ningún plan tenga un
 precio de 0 o menor y reemplaza `subscriptions_monthly_price_check` y `subscriptions_annual_price_check`
-(`>= 0`) por `> 0`; reversible. En mailySoft-DB, `V20__system_positive_plan_prices.sql` con el mismo efecto.
+(`>= 0`) por `> 0`; reversible. En mailySoft-DB, `V25__system_positive_plan_prices.sql` con el mismo efecto.
 
 **Testing**: pytest + pytest-asyncio + httpx. Nivel rápido: DTO (`gt=0` y mensaje), Service con dobles
 (sin `no_charge`, sin `NothingToChargeError`), reglas de cálculo (`period_state` con tres estados).
@@ -88,7 +88,7 @@ Sin desviaciones: «Complexity Tracking» queda vacío.
 
 - `README.md` y la descripción de la API (`src/main.py`): sin `no_charge` ni precios de 0.
 - `project-definition/create_database.sql` y `DATA_SCHEMA.md`: las dos restricciones dicen `> 0`.
-- mailySoft-DB: `migrations/versioned/V20__system_positive_plan_prices.sql` (R7). Azure dev no se toca
+- mailySoft-DB: `migrations/versioned/V25__system_positive_plan_prices.sql` (R7). Azure dev no se toca
   sin el OK de la persona responsable.
 - Sin cambios: `.env.example`, `docker-compose.yml`.
 
@@ -144,7 +144,7 @@ tests/…                                    # ver «Ajustes a las pruebas exist
 | FR-007 | `dtos/subscription_period.py`, `services/subscription_period_service.py` | `test_subscription_period_dtos.py`, `test_subscription_periods_api.py` |
 | FR-008, FR-009 | `services/subscription_period_service.py`, `exceptions.py`, `routers/subscription_periods.py` | `test_subscription_period_service.py`, `test_subscription_periods_openapi.py` |
 | FR-010 | `README.md`, `main.py`, routers, colecciones de Postman | `test_subscription_periods_openapi.py`, revisión |
-| FR-011 | Orden de despliegue (quickstart, V20 de mailySoft-DB) | Revisión |
+| FR-011 | Orden de despliegue (quickstart, V25 de mailySoft-DB) | Revisión |
 
 ## Complexity Tracking
 

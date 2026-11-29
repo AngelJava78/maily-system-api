@@ -35,5 +35,5 @@ Esperado: todo en verde; ninguna prueba crea un plan de precio 0 ni espera `no_c
 - `alembic upgrade head` en una base con precios positivos → la restricción `> 0` queda activa y ningún
   precio cambia.
 - En una base con un plan de precio 0 → se detiene y nombra el plan; no cambia nada.
-- Ambientes compartidos: aplicar primero `V20__system_positive_plan_prices.sql` de mailySoft-DB (en Azure
+- Ambientes compartidos: aplicar primero `V25__system_positive_plan_prices.sql` de mailySoft-DB (en Azure
   dev, a mano y con el OK de la persona responsable), después desplegar esta versión de la API.

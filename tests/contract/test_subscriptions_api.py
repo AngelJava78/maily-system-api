@@ -413,6 +413,44 @@ async def test_creating_an_enterprise_with_a_clinics_limit_outside_its_range_is_
     assert await api.fetch_all("SELECT id FROM subscriptions") == []
 
 
+MONTHLY_PRICE_INVALID = "El precio mensual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
+ANNUAL_PRICE_INVALID = "El precio anual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
+
+
+@pytest.mark.parametrize("price", [0, "0", "0.00"])
+async def test_creating_with_a_monthly_price_of_zero_is_rejected_spec_016(api: Api, price):
+    response = await api.client.post(URL, json=minimal_body("Precio cero", price))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [{"field": "monthly_price", "message": MONTHLY_PRICE_INVALID}]
+    assert await api.fetch_all("SELECT id FROM subscriptions") == []
+
+
+@pytest.mark.parametrize("price", [0, "0", "0.00"])
+async def test_creating_with_an_annual_price_of_zero_is_rejected_spec_016(api: Api, price):
+    response = await api.client.post(URL, json=minimal_body("Anual cero", 1, annual_price=price))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [{"field": "annual_price", "message": ANNUAL_PRICE_INVALID}]
+    assert await api.fetch_all("SELECT id FROM subscriptions") == []
+
+
+@pytest.mark.parametrize(
+    ("field", "message"), [("monthly_price", MONTHLY_PRICE_INVALID), ("annual_price", ANNUAL_PRICE_INVALID)]
+)
+async def test_updating_a_price_to_zero_is_rejected_and_changes_nothing_spec_016(api: Api, field, message):
+    subscription_id = await api.insert(name="Pro", monthly_price="499.00", annual_price="4990.00")
+
+    response = await api.client.patch(f"{URL}/{subscription_id}", json={field: "0.00"})
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [{"field": field, "message": message}]
+    [(monthly, annual)] = await api.fetch_all(
+        "SELECT monthly_price, annual_price FROM subscriptions WHERE id = :id", id=subscription_id
+    )
+    assert (str(monthly), str(annual)) == ("499.00", "4990.00")
+
+
 async def test_creating_without_a_clinics_limit_is_rejected_and_creates_nothing(api: Api):
     body = minimal_body("Sin limite", 1)
     del body["clinics_limit"]
@@ -430,12 +468,12 @@ async def test_creating_without_a_clinics_limit_is_rejected_and_creates_nothing(
 
 
 async def test_only_the_required_data_is_enough(api: Api):
-    response = await api.client.post(URL, json=minimal_body("Legacy full", 0))
+    response = await api.client.post(URL, json=minimal_body("Legacy full", 0.01))
 
     assert response.status_code == 201
     body = response.json()
     assert body["other_features"] == []
-    assert body["monthly_price"] == "0.00"
+    assert body["monthly_price"] == "0.01"
     assert body["trial_days"] == 0
     assert body["self_service"] is False
     assert body["module_keys"] == ["patients"]  # always included, even unrequested

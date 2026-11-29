@@ -57,9 +57,9 @@ Decisiones de la Fase 0. No quedaron puntos «NEEDS CLARIFICATION»: la persona 
 
 ## R7. Ambientes compartidos
 
-- **Decision**: mailySoft-DB recibe `V20__system_positive_plan_prices.sql` (V19 es la última en `main`) con
+- **Decision**: mailySoft-DB recibe `V25__system_positive_plan_prices.sql` (V24 es la última en `main` al implementar; al planear era V19 y se corrigió) con
   el mismo efecto que la 0012, en un bloque `DO` que se detiene y nombra los planes con precio de 0. Azure
-  dev no tiene `alembic_version` y se migra a mano: el V20 se aplica allí solo con el OK de la persona
+  dev no tiene `alembic_version` y se migra a mano: el V25 se aplica allí solo con el OK de la persona
   responsable. En Azure dev hay 7 planes y ninguno con precio de 0 (consulta de solo lectura del
   2026-11-28).
 - **Rationale**: es el repositorio que administra la estructura de la base compartida (su README).
@@ -67,7 +67,7 @@ Decisiones de la Fase 0. No quedaron puntos «NEEDS CLARIFICATION»: la persona 
 
 ## R8. Orden de despliegue
 
-- **Decision**: primero la restricción (V20/0012), después o junto con ella el código sin `no_charge`
+- **Decision**: primero la restricción (V25/0012), después o junto con ella el código sin `no_charge`
   (FR-011). Si el código sale antes, nada se rompe mientras no exista un plan de 0 (no hay ninguno).
 - **Rationale**: la restricción es la garantía de la que depende R4-R6.
 - **Alternatives considered**: ninguna.

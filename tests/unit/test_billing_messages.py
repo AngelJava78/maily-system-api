@@ -12,7 +12,6 @@ from src import messages
 from src.error_handlers import translate_validation_errors
 from src.exceptions import (
     AppError,
-    NothingToChargeError,
     OrganizationCheckUnavailableError,
     OrganizationNotFoundError,
     OrganizationSubscriptionNotFoundError,
@@ -26,7 +25,6 @@ NEW_CODES = {
     "ORGANIZATION_NOT_FOUND": "organization_not_found",
     "ORGANIZATION_CHECK_UNAVAILABLE": "organization_check_unavailable",
     "PAYMENTS_UNAVAILABLE": "payments_unavailable",
-    "NOTHING_TO_CHARGE": "nothing_to_charge",
     "ORGANIZATION_SUBSCRIPTION_NOT_FOUND": "organization_subscription_not_found",
 }
 
@@ -36,10 +34,11 @@ def test_the_five_new_codes_exist_with_their_exact_values():
         assert ErrorCode[name].value == value
 
 
-def test_the_catalog_has_twenty_nine_codes():
+def test_the_catalog_has_twenty_eight_codes():
     # 17 of the specs 001 to 009, plus the 8 of spec 010-cobro-real-suscripciones and the 5 of
-    # spec 010-subscription-periods (one, payments_unavailable, shared by both).
-    assert len(ErrorCode) == 29
+    # spec 010-subscription-periods (one, payments_unavailable, shared by both), less
+    # nothing_to_charge, which spec 016-positive-plan-prices removed.
+    assert len(ErrorCode) == 28
 
 
 @pytest.mark.parametrize(
@@ -64,12 +63,6 @@ def test_the_catalog_has_twenty_nine_codes():
             503,
             "No se pudo crear el pago por ahora. No se registró ningún cobro nuevo; "
             "inténtelo de nuevo más tarde.",
-        ),
-        (
-            NothingToChargeError(),
-            ErrorCode.NOTHING_TO_CHARGE,
-            409,
-            "La suscripción de la organización no tiene nada que cobrar: su importe vigente es 0.00.",
         ),
         (
             OrganizationSubscriptionNotFoundError(),
@@ -104,7 +97,6 @@ def test_no_message_carries_an_address_a_token_or_an_internal_marker():
     texts = [
         messages.ORGANIZATION_CHECK_UNAVAILABLE_MESSAGE,
         messages.PAYMENTS_UNAVAILABLE_MESSAGE,
-        messages.NOTHING_TO_CHARGE_MESSAGE,
         messages.ORGANIZATION_SUBSCRIPTION_NOT_FOUND_MESSAGE,
     ]
 

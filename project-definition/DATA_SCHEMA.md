@@ -35,10 +35,10 @@ PostgreSQL les pone el automático (`<tabla>_pkey`, `<tabla>_<columna>_key`, `<t
 |---|---|
 | `subscription_statuses_name_key` | Los nombres del catálogo de estatus son únicos |
 | `subscriptions_name_check` | El nombre no puede estar en blanco |
-| `subscriptions_monthly_price_check` | El precio mensual no puede ser negativo |
+| `subscriptions_monthly_price_check` | El precio mensual debe ser mayor que 0 -- [spec 016-positive-plan-prices] |
 | `subscription_types_name_key` | Los nombres del catálogo de tipos son únicos -- [spec 006-add-subscription-type] |
 | `subscriptions_subscription_type_id_fkey` | El tipo debe existir en el catálogo `subscription_types` -- [spec 006-add-subscription-type] |
-| `subscriptions_annual_price_check` | El precio anual no puede ser negativo -- [spec 004-correct-subscriptions-api] |
+| `subscriptions_annual_price_check` | El precio anual debe ser mayor que 0 -- [spec 004-correct-subscriptions-api, spec 016-positive-plan-prices] |
 | `subscriptions_trial_days_check` | Los días de prueba van de 0 a 3650 -- [spec 004-correct-subscriptions-api] |
 | `subscriptions_other_features_check` | Lo que incluye una suscripción (otras funcionalidades) tiene como máximo 20 elementos -- [spec 004-correct-subscriptions-api] (reemplaza a `subscriptions_features_check` de 001: columna renombrada) |
 | `subscriptions_consulting_rooms_limit_check`, `subscriptions_doctors_limit_check`, `subscriptions_assistants_limit_check`, `subscriptions_new_patients_per_year_limit_check` | Cada límite de la clínica va de 0 a 1 000 000 -- [spec 004-correct-subscriptions-api] |
@@ -148,8 +148,8 @@ CREATE TABLE subscriptions (
 	name varchar(100) NOT NULL CHECK (btrim(name) <> ''),
 	description varchar(500),
 	subscription_type_id int4 NOT NULL DEFAULT 1 REFERENCES subscription_types (id), -- [spec 006 FR-001, FR-002, FR-008] 1 = Individual; fija desde la creación (FR-004); el DEFAULT asigna 1 a toda fila existente al aplicar 0005
-	monthly_price numeric(10,2) NOT NULL CHECK (monthly_price >= 0), -- [spec 001 FR-013] pesos mexicanos, sin IVA, nunca float
-	annual_price numeric(10,2) NOT NULL CHECK (annual_price >= 0), -- [spec 004 FR-012] independiente de monthly_price
+	monthly_price numeric(10,2) NOT NULL CHECK (monthly_price > 0), -- [spec 001 FR-013, spec 016-positive-plan-prices: > 0] pesos mexicanos, sin IVA, nunca float
+	annual_price numeric(10,2) NOT NULL CHECK (annual_price > 0), -- [spec 004 FR-012, spec 016-positive-plan-prices: > 0] independiente de monthly_price
 	trial_days int4 NOT NULL DEFAULT 0 CHECK (trial_days BETWEEN 0 AND 3650), -- [spec 004 FR-013] 0 = sin periodo de prueba
 	self_service bool NOT NULL DEFAULT false, -- [spec 004 FR-014] autoconsumo en el portal de MailySoft
 	other_features text[] NOT NULL DEFAULT '{}' CHECK (cardinality(other_features) <= 20), -- [spec 004 FR-024] lista ordenada de textos libres que no son módulos

@@ -53,20 +53,17 @@ def test_the_period_has_its_nine_keys_in_the_json():
 
 
 def test_a_period_that_cannot_say_a_value_publishes_it_as_null_never_omitted():
-    body = period(
-        state="no_charge",
-        trial_ends_at=None,
-        payment_due_at=None,
-        days_remaining=None,
-        payment_in_progress=None,
-        amount=Decimal("0.00"),
-    ).model_dump(mode="json")
+    body = period(trial_ends_at=None, payment_in_progress=None).model_dump(mode="json")
 
     assert set(body) == KEYS
     assert body["trial_ends_at"] is None
-    assert body["payment_due_at"] is None
-    assert body["days_remaining"] is None
     assert body["payment_in_progress"] is None
+
+
+@pytest.mark.parametrize("field", ["payment_due_at", "days_remaining"])
+def test_the_payment_date_and_the_days_are_never_null_spec_016(field):
+    with pytest.raises(ValidationError):
+        period(**{field: None})
 
 
 def test_the_dates_are_published_in_utc_with_z():
@@ -114,9 +111,14 @@ def test_the_subscription_is_the_plan_with_its_id_and_name():
     assert body["subscription"] == {"id": 3, "name": "Plan Individual"}
 
 
-@pytest.mark.parametrize("state", ["trial", "current", "overdue", "no_charge"])
-def test_the_four_states_are_accepted(state):
+@pytest.mark.parametrize("state", ["trial", "current", "overdue"])
+def test_the_three_states_are_accepted(state):
     assert period(state=state).state == state
+
+
+def test_no_charge_is_not_a_state_any_more_spec_016():
+    with pytest.raises(ValidationError):
+        period(state="no_charge")
 
 
 @pytest.mark.parametrize("value", ["TRIAL", "expired", "paid", "", None])
@@ -166,7 +168,7 @@ def test_the_published_schema_lists_the_nine_fields_as_required():
 
     assert set(schema["required"]) == KEYS
     assert schema["properties"]["amount"]["type"] == "string"
-    assert schema["properties"]["state"]["enum"] == ["trial", "current", "overdue", "no_charge"]
+    assert schema["properties"]["state"]["enum"] == ["trial", "current", "overdue"]
     # A literal with one value is published as a constant.
     currency = schema["properties"]["currency"]
     assert currency.get("const") == "MXN" or currency.get("enum") == ["MXN"]

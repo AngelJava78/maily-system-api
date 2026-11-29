@@ -23,7 +23,8 @@ RESOURCE_TYPE = "system-api:subscription"
 # The length of a billing period in calendar months (FR-029).
 MONTHS = {"monthly": 1, "annual": 12}
 
-PeriodState = Literal["trial", "current", "overdue", "no_charge"]
+# [spec 016-positive-plan-prices] Every plan costs more than 0.00, so there is no `no_charge` state.
+PeriodState = Literal["trial", "current", "overdue"]
 
 _ONE_DAY = timedelta(days=1)
 
@@ -69,17 +70,14 @@ def payment_due_at(
     return started_at
 
 
-def period_state(
-    now: datetime, amount: Decimal, trial_ends_at: datetime | None, due: datetime
-) -> PeriodState:
-    """The state of an organization at `now`, evaluated in this order (FR-013).
+def period_state(now: datetime, trial_ends_at: datetime | None, due: datetime) -> PeriodState:
+    """The state of an organization at `now`, evaluated in this order (FR-013 of spec 010).
 
-    `no_charge` when the current amount is 0.00; `trial` while there is a trial and it has not ended;
-    `overdue` from the instant of the next payment date on (no grace period); `current` otherwise.
-    A payment made during the trial does not change the state: it stays `trial` until the trial ends.
+    `trial` while there is a trial and it has not ended; `overdue` from the instant of the next
+    payment date on (no grace period); `current` otherwise. A payment made during the trial does not
+    change the state: it stays `trial` until the trial ends. Every plan costs more than 0.00 (spec
+    016), so the amount plays no part.
     """
-    if amount == 0:
-        return "no_charge"
     if trial_ends_at is not None and now < trial_ends_at:
         return "trial"
     if now >= due:

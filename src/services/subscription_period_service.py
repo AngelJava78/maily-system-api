@@ -14,7 +14,6 @@ from decimal import Decimal
 from uuid import UUID
 
 from src.exceptions import (
-    NothingToChargeError,
     OrganizationCheckUnavailableError,
     OrganizationNotFoundError,
     OrganizationSubscriptionNotFoundError,
@@ -59,8 +58,8 @@ class PeriodView:
 
     state: str
     trial_ends_at: datetime | None
-    payment_due_at: datetime | None
-    days_remaining: int | None
+    payment_due_at: datetime
+    days_remaining: int
     plan_id: int
     plan_name: str
     billing_period: str
@@ -166,9 +165,6 @@ class SubscriptionPeriodService:
         the charge (FR-006, FR-008); without one, the payment and its key are exactly the ones of before.
         """
         context = await self._prepare(token, organization_id)
-        if context.amount == 0:
-            raise NothingToChargeError()
-
         period = context.period
         due = billing_rules.payment_due_at(period.started_at, period.trial_ends_at, period.paid_until)
         billing_period = context.organization.billing_period
@@ -424,8 +420,7 @@ class SubscriptionPeriodService:
         now = self._clock.now()
         period = context.period
         due = billing_rules.payment_due_at(period.started_at, period.trial_ends_at, period.paid_until)
-        state = billing_rules.period_state(now, context.amount, period.trial_ends_at, due)
-        no_charge = state == "no_charge"
+        state = billing_rules.period_state(now, period.trial_ends_at, due)
         reconciliation = context.reconciliation
         if reconciliation.pending:
             in_progress: bool | None = True
@@ -434,8 +429,8 @@ class SubscriptionPeriodService:
         return PeriodView(
             state=state,
             trial_ends_at=period.trial_ends_at,
-            payment_due_at=None if no_charge else due,
-            days_remaining=None if no_charge else billing_rules.days_remaining(due, now),
+            payment_due_at=due,
+            days_remaining=billing_rules.days_remaining(due, now),
             plan_id=context.plan.id,
             plan_name=context.plan.name,
             billing_period=context.organization.billing_period,

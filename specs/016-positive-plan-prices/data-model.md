@@ -12,7 +12,7 @@ Sin tablas ni columnas nuevas. Cambian dos restricciones y la forma del estado c
 Validación de entrada (crear y editar): de 0.01 a 99 999 999.99, hasta dos decimales. La regla vale para
 cualquier estatus del plan (Activa, Inactiva, Bloqueada o Eliminada).
 
-Migración 0012 (y V20 en mailySoft-DB):
+Migración 0012 (y V25 en mailySoft-DB):
 
 1. Si existe algún plan con `monthly_price <= 0` o `annual_price <= 0`, se detiene sin cambiar nada y
    nombra el `id` y el `name` de cada uno.

@@ -105,8 +105,8 @@ CREATE TABLE subscriptions (
 	name varchar(100) NOT NULL CHECK (btrim(name) <> ''),
 	description varchar(500),
 	subscription_type_id int4 NOT NULL DEFAULT 1 REFERENCES subscription_types (id), -- [spec 006 FR-001, FR-002, FR-008] 1 = Individual; fija desde la creación (FR-004)
-	monthly_price numeric(10,2) NOT NULL CHECK (monthly_price >= 0), -- [spec 001 FR-013] pesos mexicanos, sin IVA, nunca float
-	annual_price numeric(10,2) NOT NULL CHECK (annual_price >= 0), -- [spec 004 FR-012] independiente de monthly_price
+	monthly_price numeric(10,2) NOT NULL CHECK (monthly_price > 0), -- [spec 001 FR-013, spec 016-positive-plan-prices: > 0] pesos mexicanos, sin IVA, nunca float
+	annual_price numeric(10,2) NOT NULL CHECK (annual_price > 0), -- [spec 004 FR-012, spec 016-positive-plan-prices: > 0] independiente de monthly_price
 	trial_days int4 NOT NULL DEFAULT 0 CHECK (trial_days BETWEEN 0 AND 3650), -- [spec 004 FR-013] 0 = sin periodo de prueba
 	self_service bool NOT NULL DEFAULT false, -- [spec 004 FR-014] autoconsumo en el portal de MailySoft
 	other_features text[] NOT NULL DEFAULT '{}' CHECK (cardinality(other_features) <= 20), -- [spec 004 FR-024] lista ordenada de textos libres que no son módulos

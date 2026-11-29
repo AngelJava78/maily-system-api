@@ -20,7 +20,6 @@ from src.messages import (
     MODULE_CHECK_UNAVAILABLE_MESSAGE,
     MONITORED_COMPONENT_CODE_ALREADY_EXISTS_MESSAGE,
     MONITORED_COMPONENT_NOT_FOUND_MESSAGE,
-    NOTHING_TO_CHARGE_MESSAGE,
     ORGANIZATION_CHECK_UNAVAILABLE_MESSAGE,
     ORGANIZATION_NOT_FOUND_MESSAGE,
     ORGANIZATION_SUBSCRIPTION_NOT_FOUND_MESSAGE,
@@ -411,16 +410,6 @@ class PaymentsUnavailableError(AppError):
 
     def __init__(self) -> None:
         super().__init__(PAYMENTS_UNAVAILABLE_MESSAGE)
-
-
-class NothingToChargeError(AppError):
-    """The current amount of the organization is 0.00: there is nothing to charge."""
-
-    code = ErrorCode.NOTHING_TO_CHARGE
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__(NOTHING_TO_CHARGE_MESSAGE)
 
 
 class OrganizationSubscriptionNotFoundError(AppError):

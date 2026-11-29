@@ -37,7 +37,8 @@ def test_no_error_code_was_added():
     # 17); spec 010-cobro-real-suscripciones added 8 clinic-subscription/payments codes and
     # spec 010-subscription-periods added its 5 (one, payments_unavailable, shared by both). No
     # dashboard impact either way.
-    assert len(ErrorCode) == 29
+    # spec 016-positive-plan-prices removed nothing_to_charge (net 28).
+    assert len(ErrorCode) == 28
     assert ErrorCode.VALIDATION_ERROR.value == "validation_error"
 
 
