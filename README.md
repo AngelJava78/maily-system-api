@@ -135,8 +135,14 @@ docker build -t maily-system-api `
 
 Con Docker Compose basta con definir `APP_COMMIT_SHA` y `APP_BUILD_DATE` en el entorno al construir.
 
-**Probes de Kubernetes** (ejemplo; la imagen arranca por defecto con `alembic upgrade head`, así que el
-contenedor de la API fija el comando de uvicorn):
+La imagen arranca por defecto la API (`uvicorn` en el puerto 8000); no corre migraciones. El esquema de
+la base compartida de MailySoft lo administra solo [mailySoft-DB](https://github.com/Quint4n4/mailySoft-DB)
+(Flyway), y en Azure el servicio se conecta con un usuario sin permisos de DDL, así que
+`alembic upgrade head` no se corre ahí: una tabla o columna nueva se pide a mailySoft-DB. Las migraciones de
+Alembic de este repositorio quedan para la base propia del servicio (local y pruebas):
+`docker compose run --rm migrate`.
+
+**Probes de Kubernetes** (ejemplo):
 
 ```yaml
 livenessProbe:            # el proceso atiende; no depende de la base de datos

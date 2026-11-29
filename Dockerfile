@@ -28,4 +28,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
-CMD ["alembic", "upgrade", "head"]
+# La imagen arranca la API. El esquema de la base compartida de MailySoft lo administra solo
+# mailySoft-DB (Flyway; su constitución, Principio I), y en Azure el servicio se conecta con un
+# usuario sin permisos de DDL: `alembic upgrade head` ahí falla, y no debe correrse. Alembic queda
+# en la imagen para la base propia de este servicio (local y pruebas), con el servicio `migrate` de
+# docker-compose.yml.
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
