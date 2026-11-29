@@ -105,7 +105,6 @@ def test_the_error_codes_are_exactly_the_twenty_nine_of_the_catalog():
         # spec 010-subscription-periods
         "organization_not_found",
         "organization_check_unavailable",
-        "nothing_to_charge",
         "organization_subscription_not_found",
     }
 
@@ -207,8 +206,8 @@ class _Create(BaseModel):
 
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
-    monthly_price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
-    annual_price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    monthly_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    annual_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     trial_days: int = Field(default=0, ge=0, le=3650)
     self_service: bool = False
     module_keys: list[
@@ -268,7 +267,7 @@ def translated(model: type[BaseModel], payload: dict[str, Any]) -> list[tuple[st
 
 NAME_REQUIRED = "El nombre de la suscripción es obligatorio."
 PRICE_INVALID = (
-    "El precio mensual debe ser un importe de 0 a 99 999 999,99 con hasta dos decimales."
+    "El precio mensual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
 )
 NOT_LIST = "Lo que incluye la suscripción debe ser una lista de textos."
 ELEMENT = "Cada elemento de lo que incluye la suscripción debe tener de 1 a 150 caracteres."
@@ -276,7 +275,7 @@ STATUS_REQUIRED = "El estatus es obligatorio y debe ser un número entero."
 STATUS_NOT_ALLOWED = "El estatus debe ser uno de los que admite esta operación (1, 2 o 3)."
 ANNUAL_PRICE_REQUIRED = "El precio anual es obligatorio."
 ANNUAL_PRICE_INVALID = (
-    "El precio anual debe ser un importe de 0 a 99 999 999,99 con hasta dos decimales."
+    "El precio anual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
 )
 TRIAL_DAYS_INVALID = "Los días de prueba deben ser un número entero de 0 a 3650."
 SELF_SERVICE_INVALID = "El autoconsumo debe ser verdadero o falso."
@@ -316,6 +315,9 @@ NEW_PATIENTS_PER_YEAR_LIMIT_INVALID = (
         ({"name": "Pro"}, "monthly_price", "El precio mensual es obligatorio."),
         ({"name": "Pro", "monthly_price": None}, "monthly_price", "El precio mensual es obligatorio."),
         ({"name": "Pro", "monthly_price": -1}, "monthly_price", PRICE_INVALID),
+        # spec 016-positive-plan-prices: a price of 0 is invalid too.
+        ({"name": "Pro", "monthly_price": 0}, "monthly_price", PRICE_INVALID),
+        ({"name": "Pro", "monthly_price": "0.00"}, "monthly_price", PRICE_INVALID),
         ({"name": "Pro", "monthly_price": "4500.555"}, "monthly_price", PRICE_INVALID),
         ({"name": "Pro", "monthly_price": "abc"}, "monthly_price", PRICE_INVALID),
         ({"name": "Pro", "monthly_price": 100000000}, "monthly_price", PRICE_INVALID),
@@ -335,6 +337,8 @@ NEW_PATIENTS_PER_YEAR_LIMIT_INVALID = (
         ({k: v for k, v in VALID.items() if k != "annual_price"}, "annual_price", ANNUAL_PRICE_REQUIRED),
         ({**VALID, "annual_price": None}, "annual_price", ANNUAL_PRICE_REQUIRED),
         ({**VALID, "annual_price": -1}, "annual_price", ANNUAL_PRICE_INVALID),
+        ({**VALID, "annual_price": 0}, "annual_price", ANNUAL_PRICE_INVALID),
+        ({**VALID, "annual_price": "0.00"}, "annual_price", ANNUAL_PRICE_INVALID),
         ({**VALID, "annual_price": "4500.555"}, "annual_price", ANNUAL_PRICE_INVALID),
         ({**VALID, "trial_days": -1}, "trial_days", TRIAL_DAYS_INVALID),
         ({**VALID, "trial_days": 3651}, "trial_days", TRIAL_DAYS_INVALID),

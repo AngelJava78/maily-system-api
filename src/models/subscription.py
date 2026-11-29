@@ -45,8 +45,9 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
     __table_args__ = (
         CheckConstraint("btrim(name) <> ''", name="name_check"),
-        CheckConstraint("monthly_price >= 0", name="monthly_price_check"),
-        CheckConstraint("annual_price >= 0", name="annual_price_check"),
+        # [spec 016-positive-plan-prices] Todo plan cuesta más que 0.00 (antes: `>= 0`).
+        CheckConstraint("monthly_price > 0", name="monthly_price_check"),
+        CheckConstraint("annual_price > 0", name="annual_price_check"),
         CheckConstraint("trial_days BETWEEN 0 AND 3650", name="trial_days_check"),
         CheckConstraint("cardinality(other_features) <= 20", name="other_features_check"),
         CheckConstraint(

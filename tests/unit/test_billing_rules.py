@@ -26,7 +26,6 @@ from src.services.billing_rules import (
     trial_ends_at_of,
 )
 
-PRICE = Decimal("499.00")
 ORGANIZATION = UUID("0f4e2b9a-6d1c-4f7e-9a3b-5c8d7e6f1a2b")
 
 
@@ -35,9 +34,9 @@ def at(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def view(now: str, trial_ends_at: datetime | None, due: datetime, amount: Decimal = PRICE):
+def view(now: str, trial_ends_at: datetime | None, due: datetime):
     moment = at(now)
-    return period_state(moment, amount, trial_ends_at, due), days_remaining(due, moment)
+    return period_state(moment, trial_ends_at, due), days_remaining(due, moment)
 
 
 def test_the_constants_of_the_contract():
@@ -261,31 +260,23 @@ def test_the_days_of_an_overdue_organization_are_zero_or_negative_and_the_others
 # --- the state ---
 
 
-def test_a_free_amount_is_never_charged_even_during_the_trial_or_when_overdue():
-    trial_ends = at("2026-12-04T15:30:00Z")
-
-    for now in ("2026-11-25T15:30:00Z", "2026-12-10T09:00:00Z", "2030-01-01T00:00:00Z"):
-        assert period_state(at(now), Decimal("0.00"), trial_ends, trial_ends) == "no_charge"
-    assert period_state(at("2026-12-10T09:00:00Z"), Decimal("0"), None, trial_ends) == "no_charge"
-
-
 def test_without_a_trial_the_state_is_never_trial():
     due = at("2026-12-04T15:30:00Z")
 
-    assert period_state(at("2026-12-01T00:00:00Z"), PRICE, None, due) == "current"
-    assert period_state(at("2026-12-05T00:00:00Z"), PRICE, None, due) == "overdue"
+    assert period_state(at("2026-12-01T00:00:00Z"), None, due) == "current"
+    assert period_state(at("2026-12-05T00:00:00Z"), None, due) == "overdue"
 
 
 def test_the_trial_wins_while_it_lasts_even_if_the_payment_date_is_later():
     trial_ends = at("2026-12-04T15:30:00Z")
     paid_until = at("2027-01-04T15:30:00Z")
 
-    assert period_state(at("2026-12-03T00:00:00Z"), PRICE, trial_ends, paid_until) == "trial"
-    assert period_state(at("2026-12-04T15:30:00Z"), PRICE, trial_ends, paid_until) == "current"
+    assert period_state(at("2026-12-03T00:00:00Z"), trial_ends, paid_until) == "trial"
+    assert period_state(at("2026-12-04T15:30:00Z"), trial_ends, paid_until) == "current"
 
 
 def test_the_state_is_a_pure_function_of_its_arguments():
-    arguments = (at("2026-12-10T09:00:00Z"), PRICE, at("2026-12-04T15:30:00Z"), at("2026-12-04T15:30:00Z"))
+    arguments = (at("2026-12-10T09:00:00Z"), at("2026-12-04T15:30:00Z"), at("2026-12-04T15:30:00Z"))
 
     assert {period_state(*arguments) for _ in range(5)} == {"overdue"}
 

@@ -1,6 +1,10 @@
 services:
   db:
     image: postgres:17
+    # Un init como PID 1 recoge los procesos huérfanos del healthcheck. Sin él, PostgreSQL es el PID 1 y,
+    # con la máquina cargada, un `pg_isready` cortado por el timeout que sale con código 2 se toma como un
+    # proceso propio caído y el servidor se reinicia («untracked child process ... exited with exit code 2»).
+    init: true
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

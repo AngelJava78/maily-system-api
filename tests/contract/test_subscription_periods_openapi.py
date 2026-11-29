@@ -47,13 +47,13 @@ PERIOD_FIELDS = {
     "currency",
     "payment_in_progress",
 }
-NULLABLE_FIELDS = {"trial_ends_at", "payment_due_at", "days_remaining", "payment_in_progress"}
+# spec 016-positive-plan-prices: `payment_due_at` and `days_remaining` are never null any more.
+NULLABLE_FIELDS = {"trial_ends_at", "payment_in_progress"}
 PAYMENT_FIELDS = {"checkout_url", "amount", "currency", "billing_period"}
 NEW_CODES = {
     "organization_not_found",
     "organization_check_unavailable",
     "payments_unavailable",
-    "nothing_to_charge",
     "organization_subscription_not_found",
 }
 PUBLIC_PATHS = {"/health/live", "/health/ready", "/info", "/health/status"}
@@ -195,7 +195,7 @@ def test_the_period_publishes_nine_required_fields(schema: dict):
 
     assert set(period["required"]) == set(period["properties"]) == PERIOD_FIELDS
     properties = period["properties"]
-    assert properties["state"]["enum"] == ["trial", "current", "overdue", "no_charge"]
+    assert properties["state"]["enum"] == ["trial", "current", "overdue"]
     assert properties["billing_period"]["enum"] == ["monthly", "annual"]
     assert properties["amount"]["type"] == "string"  # decimal as text: never a float (Principle VI)
     for name in NULLABLE_FIELDS:
@@ -205,7 +205,8 @@ def test_the_period_publishes_nine_required_fields(schema: dict):
     # What the examples cannot show: that the nine are always present, `null` when they do not apply.
     assert "nueve campos siempre están presentes" in period["description"]
     assert {"type": "string", "format": "date-time"} in properties["trial_ends_at"]["anyOf"]
-    assert {"type": "integer"} in properties["days_remaining"]["anyOf"]
+    assert properties["days_remaining"]["type"] == "integer"
+    assert properties["payment_due_at"] == {**properties["payment_due_at"], "type": "string", "format": "date-time"}
 
 
 def test_the_payment_publishes_four_required_fields(schema: dict):
@@ -324,3 +325,10 @@ def test_every_operation_declares_its_security_and_permission_except_the_public_
                 continue
             assert operation.get("security") == [{"BearerAuth": []}], (method, path)
             assert operation.get("x-required-permission"), (method, path)
+
+
+def test_the_contract_no_longer_mentions_no_charge_or_nothing_to_charge_spec_016(schema: dict):
+    text = str(schema)
+
+    assert "no_charge" not in text
+    assert "nothing_to_charge" not in text

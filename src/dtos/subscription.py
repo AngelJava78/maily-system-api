@@ -196,22 +196,22 @@ class SubscriptionCreate(BaseModel):
         examples=[1],
     )
     monthly_price: Decimal = Field(
-        ge=0,
+        gt=0,
         max_digits=10,
         decimal_places=2,
         description=(
-            "Precio mensual en pesos mexicanos, de 0 a 99999999.99, con hasta dos decimales "
-            "(número o cadena)."
+            "Precio mensual en pesos mexicanos, mayor que 0: de 0.01 a 99999999.99, con hasta dos "
+            "decimales (número o cadena)."
         ),
         examples=["1299.00"],
     )
     annual_price: Decimal = Field(
-        ge=0,
+        gt=0,
         max_digits=10,
         decimal_places=2,
         description=(
-            "Precio anual en pesos mexicanos, de 0 a 99999999.99, con hasta dos decimales "
-            "(número o cadena). Obligatorio e independiente del precio mensual."
+            "Precio anual en pesos mexicanos, mayor que 0: de 0.01 a 99999999.99, con hasta dos "
+            "decimales (número o cadena). Obligatorio e independiente del precio mensual."
         ),
         examples=["12990.00"],
     )
@@ -313,7 +313,7 @@ class SubscriptionUpdate(BaseModel):
     )
     monthly_price: Decimal | None = Field(
         default=None,
-        ge=0,
+        gt=0,
         max_digits=10,
         decimal_places=2,
         description="Nuevo precio mensual (mismo formato que al crear). No puede ser nulo.",
@@ -321,7 +321,7 @@ class SubscriptionUpdate(BaseModel):
     )
     annual_price: Decimal | None = Field(
         default=None,
-        ge=0,
+        gt=0,
         max_digits=10,
         decimal_places=2,
         description="Nuevo precio anual (mismo formato que al crear). No puede ser nulo.",

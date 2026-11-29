@@ -119,7 +119,7 @@ def test_no_error_code_was_added(schema):
     # 17); spec 010-cobro-real-suscripciones added 8 clinic-subscription/payments codes and
     # spec 010-subscription-periods added 5 more (one, payments_unavailable, shared by both). No
     # dashboard impact either way.
-    assert len(ErrorCode) == 29
+    assert len(ErrorCode) == 28  # spec 016-positive-plan-prices removed nothing_to_charge
 
 
 # The public health routes of spec 005 (Principle VIII exception): the only operations without security.

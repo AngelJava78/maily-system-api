@@ -109,18 +109,6 @@ async def test_scenario_3_without_a_trial_the_first_payment_is_due_at_the_start(
     assert (body["state"], body["days_remaining"]) == ("overdue", 0)
 
 
-async def test_scenario_4_a_free_plan_has_no_charge_and_no_payment_date(billing_api: BillingApi):
-    plan = await billing_api.add_plan(name="Gratuito", monthly_price="0.00", annual_price="0.00")
-    await billing_api.register_organization(plan, created_at=CREATED)
-
-    body = (await billing_api.get_period()).json()
-
-    assert body["state"] == "no_charge"
-    assert (body["payment_due_at"], body["days_remaining"]) == (None, None)
-    assert body["amount"] == "0.00"
-    assert set(body) == BODY_KEYS  # the keys are there even when they are null
-
-
 async def test_the_annual_billing_period_charges_the_annual_price(billing_api: BillingApi):
     plan = await billing_api.add_plan()
     await billing_api.register_organization(plan, billing_period="annual", created_at=CREATED)
@@ -269,18 +257,6 @@ async def test_scenario_4_what_the_request_says_about_the_amount_is_ignored(bill
     )
     [payment] = await billing_api.payments()
     assert (payment["amount"], payment["currency"], payment["resource_id"]) == (49900, "MXN", str(ORG_ID))
-
-
-async def test_scenario_5_an_amount_of_zero_has_nothing_to_charge(billing_api: BillingApi):
-    plan = await billing_api.add_plan(name="Gratuito", monthly_price="0.00", annual_price="0.00")
-    await billing_api.register_organization(plan, created_at=CREATED)
-
-    response = await billing_api.start_payment()
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "nothing_to_charge"
-    assert await billing_api.payments_calls() == []  # Pagos was not called
-    assert await billing_api.charges() == []
 
 
 async def test_scenario_6_when_pagos_cannot_create_the_payment_nothing_is_registered(
@@ -657,32 +633,6 @@ async def test_story_5_scenario_5_a_plan_that_is_not_in_the_catalog_is_a_conflic
     assert await billing_api.payments_calls() == []  # Pagos was never asked
 
 
-async def test_story_5_a_plan_that_changes_to_a_free_one_has_nothing_to_charge_and_back_again_it_is_what_it_was(
-    billing_api: BillingApi, plan_id: int
-):
-    billing_api.clock.set(at("2026-12-10T09:00:00Z"))  # overdue since 2026-12-04
-    await billing_api.get_period()
-    free = await billing_api.add_plan(name="Plan Gratuito", monthly_price="0.00", annual_price="0.00")
-    await billing_api.register_organization(free, created_at=CREATED)
-
-    body = (await billing_api.get_period()).json()
-    refused = await billing_api.start_payment()
-
-    assert (body["state"], body["payment_due_at"], body["days_remaining"], body["amount"]) == (
-        "no_charge",
-        None,
-        None,
-        "0.00",
-    )
-    assert refused.status_code == 409 and refused.json()["code"] == "nothing_to_charge"
-    assert await billing_api.payments_calls() == []
-
-    await billing_api.register_organization(plan_id, created_at=CREATED)  # back to the paid plan
-    back = (await billing_api.get_period()).json()
-
-    assert (back["state"], back["payment_due_at"]) == ("overdue", TRIAL_END)  # the fixed date, now past
-
-
 # ====================== spec 012: the history of charges ======================
 
 CHARGE_KEYS = {
@@ -839,15 +789,3 @@ async def test_only_the_owner_sees_the_history(billing_api: BillingApi, plan_id:
 
     assert response.status_code == 403
     assert response.json()["code"] == "permission_denied"
-
-
-async def test_story_5_with_two_rates_only_the_free_one_has_nothing_to_charge(billing_api: BillingApi):
-    plan = await billing_api.add_plan(monthly_price="0.00", annual_price="4990.00")
-    await billing_api.register_organization(plan, billing_period="monthly", created_at=CREATED)
-    monthly = (await billing_api.get_period()).json()
-    await billing_api.register_organization(plan, billing_period="annual", created_at=CREATED)
-
-    annual = (await billing_api.get_period()).json()
-
-    assert (monthly["state"], monthly["amount"]) == ("no_charge", "0.00")
-    assert (annual["state"], annual["amount"]) == ("trial", "4990.00")

@@ -43,7 +43,6 @@ class ErrorCode(StrEnum):
     PAYMENTS_UNAVAILABLE = "payments_unavailable"
     ORGANIZATION_NOT_FOUND = "organization_not_found"
     ORGANIZATION_CHECK_UNAVAILABLE = "organization_check_unavailable"
-    NOTHING_TO_CHARGE = "nothing_to_charge"
     ORGANIZATION_SUBSCRIPTION_NOT_FOUND = "organization_subscription_not_found"
 
 
@@ -135,9 +134,6 @@ PAYMENTS_UNAVAILABLE_MESSAGE = (
     "No se pudo crear el pago por ahora. No se registró ningún cobro nuevo; "
     "inténtelo de nuevo más tarde."
 )
-NOTHING_TO_CHARGE_MESSAGE = (
-    "La suscripción de la organización no tiene nada que cobrar: su importe vigente es 0.00."
-)
 ORGANIZATION_SUBSCRIPTION_NOT_FOUND_MESSAGE = (
     "El plan de la organización no existe en el catálogo de suscripciones."
 )
@@ -200,10 +196,10 @@ SUBSCRIPTION_STATUS_NOT_ALLOWED_MESSAGE = (
 )
 
 _PRICE_INVALID_MESSAGE = (
-    "El precio mensual debe ser un importe de 0 a 99 999 999,99 con hasta dos decimales."
+    "El precio mensual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
 )
 _ANNUAL_PRICE_INVALID_MESSAGE = (
-    "El precio anual debe ser un importe de 0 a 99 999 999,99 con hasta dos decimales."
+    "El precio anual debe ser un importe de 0,01 a 99 999 999,99 con hasta dos decimales."
 )
 _OTHER_FEATURE_ITEM_MESSAGE = (
     "Cada elemento de lo que incluye la suscripción debe tener de 1 a 150 caracteres."

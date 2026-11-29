@@ -14,7 +14,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer, field_validator
 
-PeriodStateName = Literal["trial", "current", "overdue", "no_charge"]
+# [spec 016-positive-plan-prices] Every plan costs more than 0.00: there is no `no_charge` state.
+PeriodStateName = Literal["trial", "current", "overdue"]
 BillingPeriodName = Literal["monthly", "annual"]
 
 
@@ -49,8 +50,8 @@ class SubscriptionPeriodRead(BaseModel):
 
     state: PeriodStateName = Field(
         description=(
-            "`trial` (en prueba), `current` (al corriente), `overdue` (vencida) o `no_charge` "
-            "(sin cobro: el importe vigente es 0.00)."
+            "`trial` (en prueba), `current` (al corriente) u `overdue` (vencida). Todo plan cuesta "
+            "más que 0.00, así que siempre hay algo que pagar."
         ),
         examples=["trial"],
     )
@@ -61,18 +62,15 @@ class SubscriptionPeriodRead(BaseModel):
         ),
         examples=["2026-12-04T15:30:00Z"],
     )
-    payment_due_at: AwareDatetime | None = Field(
-        description=(
-            "Fecha del siguiente pago, en ISO 8601 con zona horaria UTC. `null` en `no_charge`: "
-            "no hay fecha de pago."
-        ),
+    payment_due_at: AwareDatetime = Field(
+        description="Fecha del siguiente pago, en ISO 8601 con zona horaria UTC. Siempre presente.",
         examples=["2026-12-04T15:30:00Z"],
     )
-    days_remaining: int | None = Field(
+    days_remaining: int = Field(
         description=(
             "Días que faltan para `payment_due_at`, redondeados hacia arriba: con `trial` y "
             "`current` vale 1 o más; con `overdue`, 0 o menos (`-5` son cinco días completos de "
-            "atraso). `null` en `no_charge`."
+            "atraso). Siempre presente."
         ),
         examples=[9],
     )

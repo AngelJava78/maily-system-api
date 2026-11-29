@@ -135,8 +135,14 @@ docker build -t maily-system-api `
 
 Con Docker Compose basta con definir `APP_COMMIT_SHA` y `APP_BUILD_DATE` en el entorno al construir.
 
-**Probes de Kubernetes** (ejemplo; la imagen arranca por defecto con `alembic upgrade head`, así que el
-contenedor de la API fija el comando de uvicorn):
+La imagen arranca por defecto la API (`uvicorn` en el puerto 8000); no corre migraciones. El esquema de
+la base compartida de MailySoft lo administra solo [mailySoft-DB](https://github.com/Quint4n4/mailySoft-DB)
+(Flyway), y en Azure el servicio se conecta con un usuario sin permisos de DDL, así que
+`alembic upgrade head` no se corre ahí: una tabla o columna nueva se pide a mailySoft-DB. Las migraciones de
+Alembic de este repositorio quedan para la base propia del servicio (local y pruebas):
+`docker compose run --rm migrate`.
+
+**Probes de Kubernetes** (ejemplo):
 
 ```yaml
 livenessProbe:            # el proceso atiende; no depende de la base de datos
@@ -176,8 +182,8 @@ informa y cobra: **no bloquea ni suspende el acceso** al vencer. Contrato en
 
 - **Quién**: la persona **Dueña** de la organización (rol Owner), con su token. Que la organización es suya lo
   comprueba el API de clínicas: la de otra persona y una que no existe responden el mismo 404.
-- **Los cuatro estados** (`state`): `trial` (en prueba), `current` (al corriente), `overdue` (vencida) y
-  `no_charge` (importe 0.00: no hay cobro ni fecha de pago). Se **calculan al consultar** con las fechas y el
+- **Los tres estados** (`state`): `trial` (en prueba), `current` (al corriente) y `overdue` (vencida). Todo
+  plan cuesta más que 0.00 (spec 016), así que siempre hay fecha de pago. Se **calculan al consultar** con las fechas y el
   reloj: no hay tareas programadas. La respuesta trae también `trial_ends_at`, `payment_due_at`,
   `days_remaining` (redondeado hacia arriba; negativo son días de atraso), el plan, el periodo de cobro, el
   importe (texto con dos decimales, en `MXN`) y `payment_in_progress`. Todas las fechas, en UTC.
