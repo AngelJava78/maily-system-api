@@ -74,10 +74,6 @@
       "value": ""
     },
     {
-      "key": "freePlanId",
-      "value": ""
-    },
-    {
       "key": "freePlanName",
       "value": ""
     },
@@ -117,7 +113,7 @@
   "item": [
     {
       "name": "0. Preparación",
-      "description": "Deja las simulaciones en un estado conocido, comprueba que la API publica las dos operaciones y crea los tres planes de los escenarios (con prueba, sin prueba y sin cobro) con la persona de preparación.",
+      "description": "Deja las simulaciones en un estado conocido, comprueba que la API publica las dos operaciones y crea los dos planes de los escenarios (con prueba y sin prueba) con la persona de preparación.",
       "item": [
         {
           "name": "setup: reiniciar la simulación del API de usuarios",
@@ -390,74 +386,12 @@
               }
             }
           ]
-        },
-        {
-          "name": "setup: crear el plan sin cobro (0.00 al mes y al año)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/subscriptions",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "subscriptions"
-              ]
-            },
-            "description": "Crea el plan cuyo importe es 0.00 en las dos tarifas: no hay cobro ni fecha de pago.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\"name\": \"Periodos sin cobro {{suffix}}\", \"subscription_type_id\": 2, \"description\": \"Plan de las pruebas de los periodos de suscripción.\", \"monthly_price\": 0, \"annual_price\": 0, \"trial_days\": 0, \"self_service\": false, \"module_keys\": [\"reminders\"], \"other_features\": [], \"consulting_rooms_limit\": 2, \"doctors_limit\": 3, \"assistants_limit\": 2, \"new_patients_per_year_limit\": 15000, \"clinics_limit\": 25}"
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{adminToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.collectionVariables.set(\"suffix\", Date.now().toString(36) + Math.random().toString(36).slice(2, 6));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"estado 201\", function () { pm.response.to.have.status(201); });",
-                  "const plan = pm.response.json();",
-                  "pm.collectionVariables.set(\"freePlanId\", String(plan.id));",
-                  "pm.collectionVariables.set(\"freePlanName\", plan.name);"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
     {
       "name": "1. Consulta",
-      "description": "Consultar el estado del periodo con el token del Dueño: en prueba, la misma consulta, vencida, sin prueba, sin cobro y con tarifa anual.",
+      "description": "Consultar el estado del periodo con el token del Dueño: en prueba, la misma consulta, vencida, sin prueba y con tarifa anual.",
       "item": [
         {
           "name": "setup: dar de alta una organización en prueba (hace 5 días, plan de 14 días)",
@@ -867,112 +801,6 @@
           ]
         },
         {
-          "name": "setup: dar de alta una organización con un plan sin cobro",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{clinicsStubUrl}}/__test__/organizations",
-              "host": [
-                "{{clinicsStubUrl}}"
-              ],
-              "path": [
-                "__test__",
-                "organizations"
-              ]
-            },
-            "description": "Da de alta una organización cuyo plan tiene importe 0.00.",
-            "body": {
-              "mode": "raw",
-              "raw": "{{orgBody}}"
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// La antigüedad se calcula con la fecha de hoy: la API usa su reloj real y no hay que moverlo.",
-                  "const created = new Date(Date.now() - (5 * 86400000)).toISOString();",
-                  "const id = pm.variables.replaceIn(\"{{$guid}}\");",
-                  "pm.collectionVariables.set(\"orgId\", id);",
-                  "pm.collectionVariables.set(\"orgCreatedAt\", created);",
-                  "pm.variables.set(\"orgBody\", JSON.stringify({",
-                  "  id: id,",
-                  "  subscription_id: Number(pm.collectionVariables.get(\"freePlanId\")),",
-                  "  billing_period: \"monthly\",",
-                  "  created_at: created,",
-                  "  owner_token: pm.collectionVariables.get(\"ownerToken\")",
-                  "}));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "get_subscription_period: sin cobro, sin fechas de pago",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/subscription-periods/{{orgId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "subscription-periods",
-                "{{orgId}}"
-              ]
-            },
-            "description": "El importe es 0.00: no hay cobro ni fecha de pago ni días que contar."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"estado 200\", function () { pm.response.to.have.status(200); });",
-                  "const body = pm.response.json();",
-                  "pm.test(\"los nueve campos siempre están\", function () { pm.expect(Object.keys(body).sort()).to.eql([\"amount\", \"billing_period\", \"currency\", \"days_remaining\", \"payment_due_at\", \"payment_in_progress\", \"state\", \"subscription\", \"trial_ends_at\"]); });",
-                  "pm.test(\"el estado es no_charge\", function () { pm.expect(body.state).to.eql(\"no_charge\"); });",
-                  "pm.test(\"plan, periodo de cobro e importe son los de la organización\", function () {",
-                  "  pm.expect(body.subscription).to.eql({ id: Number(pm.collectionVariables.get(\"freePlanId\")), name: pm.collectionVariables.get(\"freePlanName\") });",
-                  "  pm.expect(body.billing_period).to.eql(\"monthly\");",
-                  "  pm.expect(body.amount).to.eql(\"0.00\");",
-                  "  pm.expect(body.currency).to.eql(\"MXN\");",
-                  "});",
-                  "pm.test(\"cobro en curso: false\", function () { pm.expect(body.payment_in_progress).to.eql(false); });",
-                  "pm.test(\"la respuesta no se guarda en caché\", function () { pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); });",
-                  "pm.test(\"las fechas y los días son null\", function () { pm.expect(body.trial_ends_at).to.eql(null); pm.expect(body.payment_due_at).to.eql(null); pm.expect(body.days_remaining).to.eql(null); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "setup: dar de alta una organización con periodo de cobro anual",
           "request": {
             "method": "POST",
@@ -1081,7 +909,7 @@
     },
     {
       "name": "2. Iniciar el pago",
-      "description": "Iniciar el pago con el token del Dueño: el importe sale del catálogo, repetirlo no duplica el cobro, la consulta informa el cobro en curso y sin importe a cobrar responde 409.",
+      "description": "Iniciar el pago con el token del Dueño: el importe sale del catálogo, repetirlo no duplica el cobro, la consulta informa el cobro en curso y un plan fuera del catálogo responde 409.",
       "item": [
         {
           "name": "setup: dar de alta una organización con la prueba terminada",
@@ -1343,7 +1171,7 @@
           ]
         },
         {
-          "name": "setup: dar de alta una organización con un plan sin cobro para pagar",
+          "name": "setup: dar de alta una organización con un plan que no existe en el catálogo",
           "request": {
             "method": "POST",
             "header": [
@@ -1362,7 +1190,7 @@
                 "organizations"
               ]
             },
-            "description": "Da de alta una organización con el plan de importe 0.00.",
+            "description": "Da de alta una organización cuyo plan no existe en el catálogo de suscripciones.",
             "body": {
               "mode": "raw",
               "raw": "{{orgBody}}"
@@ -1385,7 +1213,7 @@
                   "pm.collectionVariables.set(\"orgCreatedAt\", created);",
                   "pm.variables.set(\"orgBody\", JSON.stringify({",
                   "  id: id,",
-                  "  subscription_id: Number(pm.collectionVariables.get(\"freePlanId\")),",
+                  "  subscription_id: 2147480000, // ningún plan del catálogo tiene este identificador",
                   "  billing_period: \"monthly\",",
                   "  created_at: created,",
                   "  owner_token: pm.collectionVariables.get(\"ownerToken\")",
@@ -1405,7 +1233,7 @@
           ]
         },
         {
-          "name": "create_subscription_payment: sin nada que cobrar responde 409",
+          "name": "create_subscription_payment: plan fuera del catálogo responde 409",
           "request": {
             "method": "POST",
             "header": [],
@@ -1422,7 +1250,7 @@
                 "payments"
               ]
             },
-            "description": "Con importe 0.00 no hay cobro que iniciar: 409 `nothing_to_charge`, sin llamar a Pagos."
+            "description": "El plan que informa Clínicas no existe en el catálogo: 409 `organization_subscription_not_found`, sin llamar a Pagos."
           },
           "response": [],
           "event": [
@@ -1433,7 +1261,7 @@
                 "exec": [
                   "pm.test(\"estado 409\", function () { pm.response.to.have.status(409); });",
                   "const error = pm.response.json();",
-                  "pm.test(\"código nothing_to_charge\", function () { pm.expect(error.code).to.eql(\"nothing_to_charge\"); });",
+                  "pm.test(\"código organization_subscription_not_found\", function () { pm.expect(error.code).to.eql(\"organization_subscription_not_found\"); });",
                   "pm.test(\"solo trae código y mensaje en español\", function () { pm.expect(Object.keys(error).sort()).to.eql([\"code\", \"message\"]); });",
                   "pm.test(\"no llega nada interno del otro API\", function () { pm.expect(pm.response.text()).to.not.include(\"SECRE\" + \"TO-INTERNO\"); });"
                 ]
@@ -4022,48 +3850,6 @@
               ]
             },
             "description": "Elimina el plan «sin prueba» que creó la preparación, para dejar el catálogo como estaba.",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{adminToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"estado 204\", function () { pm.response.to.have.status(204); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "setup: eliminar el plan sin cobro",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/subscriptions/{{freePlanId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "subscriptions",
-                "{{freePlanId}}"
-              ]
-            },
-            "description": "Elimina el plan «sin cobro» que creó la preparación, para dejar el catálogo como estaba.",
             "auth": {
               "type": "bearer",
               "bearer": [

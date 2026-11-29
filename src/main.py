@@ -104,8 +104,8 @@ sin token un estado mínimo, sin versiones, direcciones ni detalles técnicos.
 Los **periodos de suscripción** (`/api/v1/subscription-periods/{organization_id}`) llevan, por
 organización cliente de MailySoft, su periodo de prueba y la fecha de su siguiente pago, para que la
 aplicación muestre cuánto tiempo le falta y lleve a la persona a pagar. Los consulta e inicia el pago
-solo la persona Dueña de la organización, con su permiso. El estado (`trial`, `current`, `overdue` o
-`no_charge`) se calcula al consultar; la API **informa y cobra, pero no bloquea ni suspende** el acceso
+solo la persona Dueña de la organización, con su permiso. El estado (`trial`, `current` u `overdue`;
+todo plan cuesta más que 0.00) se calcula al consultar; la API **informa y cobra, pero no bloquea ni suspende** el acceso
 al vencer. **El importe lo calcula la API** con el precio del catálogo: el cliente nunca lo envía. Un
 cobro aprobado en Pagos mueve la fecha exactamente una vez. Las fechas van en UTC. Si Pagos no responde
 al consultar, se devuelve lo guardado con `payment_in_progress` en `null`; sin Usuarios o sin Clínicas

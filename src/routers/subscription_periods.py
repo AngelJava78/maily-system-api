@@ -149,17 +149,6 @@ PERIOD_RESPONSE = {
                     "summary": "Vencida hace cinco días",
                     "value": _period_example(state="overdue", days_remaining=-5),
                 },
-                "sin_cobro": {
-                    "summary": "Plan sin cobro (importe 0.00)",
-                    "value": _period_example(
-                        state="no_charge",
-                        trial_ends_at=None,
-                        payment_due_at=None,
-                        days_remaining=None,
-                        subscription={"id": 1, "name": "Plan Gratuito"},
-                        amount="0.00",
-                    ),
-                },
                 "pagos_no_responde": {
                     "summary": "Pagos no respondió: no se pudo verificar un cobro en curso",
                     "value": _period_example(
@@ -247,17 +236,6 @@ PLAN_NOT_IN_CATALOG = error_response(
         "message": "El plan de la organización no existe en el catálogo de suscripciones.",
     },
 )
-NOTHING_TO_CHARGE_OR_PLAN = error_response(
-    "No hay nada que cobrar (importe 0.00) o el plan de la organización no existe en el catálogo.",
-    sin_cobro={
-        "code": "nothing_to_charge",
-        "message": "La suscripción de la organización no tiene nada que cobrar: su importe vigente es 0.00.",
-    },
-    sin_plan={
-        "code": "organization_subscription_not_found",
-        "message": "El plan de la organización no existe en el catálogo de suscripciones.",
-    },
-)
 INTERNAL_ERROR = error_response(
     "Fallo inesperado (sin detalles técnicos).",
     inesperado={
@@ -315,8 +293,8 @@ UNAVAILABLE_TO_PAY = error_response(
 )
 
 GET_DESCRIPTION = """\
-Devuelve en qué punto está la organización: si está en prueba (`trial`), al corriente (`current`),
-vencida (`overdue`) o sin cobro (`no_charge`), cuándo termina la prueba, la fecha del siguiente pago,
+Devuelve en qué punto está la organización: si está en prueba (`trial`), al corriente (`current`) o
+vencida (`overdue`), cuándo termina la prueba, la fecha del siguiente pago,
 los días que faltan (o de atraso), su plan, su periodo de cobro, el importe a pagar y si hay un cobro
 en curso.
 
@@ -326,7 +304,8 @@ en curso.
   fin no cambia después, aunque cambie el plan.
 - `days_remaining` es un entero con signo, redondeado hacia arriba, relativo a `payment_due_at`:
   positivo, faltan; `0` o negativo, ya venció (`-5` son cinco días completos de atraso). Con `trial` y
-  `current` vale 1 o más; con `overdue`, 0 o menos; con `no_charge`, `null`.
+  `current` vale 1 o más; con `overdue`, 0 o menos. Todo plan cuesta más que 0.00, así que
+  `payment_due_at` y `days_remaining` siempre traen valor.
 - Antes de responder, la API revisa en Pagos los cobros que ella inició y siguen sin resolverse y aplica
   los aprobados: cada uno mueve `payment_due_at` exactamente una vez. Si Pagos no responde, devuelve lo
   guardado y `payment_in_progress` en `null`.
@@ -353,8 +332,7 @@ organización— y devuelve la dirección del checkout a la que la aplicación l
   pagarse, se crea uno nuevo (201). Si el importe vigente cambió (cambio de plan), también se crea uno
   nuevo; el anterior sigue siendo válido si se paga.
 - Antes de crear nada revisa los cobros pendientes: si alguno ya fue aprobado se aplica primero.
-- Si el importe vigente es 0.00, responde 409 `nothing_to_charge` sin llamar a Pagos. Si Pagos no
-  responde, 503 `payments_unavailable` sin registrar ningún cobro.
+- Si Pagos no responde, 503 `payments_unavailable` sin registrar ningún cobro.
 - La respuesta no se guarda en caché (`Cache-Control: no-store`).
 
 Permiso requerido: `subscription_periods:write`.
@@ -429,7 +407,7 @@ async def get_subscription_period(
             200: PAYMENT_EXISTING_RESPONSE,
             201: PAYMENT_CREATED_RESPONSE,
             404: ORGANIZATION_NOT_FOUND,
-            409: NOTHING_TO_CHARGE_OR_PLAN,
+            409: PLAN_NOT_IN_CATALOG,
             422: INVALID_ORGANIZATION_ID,
             500: INTERNAL_ERROR,
             503: UNAVAILABLE_TO_PAY,

@@ -150,7 +150,7 @@ def test_an_empty_description_means_no_description(description):
     assert create(description=description).description is None
 
 
-# --- monthly_price and annual_price: Decimal with max_digits=10, decimal_places=2, ge=0 ---
+# --- monthly_price and annual_price: Decimal with max_digits=10, decimal_places=2, gt=0 (spec 016) ---
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ def test_an_empty_description_means_no_description(description):
         ('4500', Decimal("4500")),
         ('4500.5', Decimal("4500.5")),
         ('"4500.50"', Decimal("4500.50")),
-        ('0', Decimal("0")),
+        ('0.01', Decimal("0.01")),
         ('99999999.99', Decimal("99999999.99")),
     ],
 )
@@ -174,13 +174,17 @@ def test_valid_prices_are_accepted_exactly(raw, expected):
     assert data.annual_price == expected
 
 
-@pytest.mark.parametrize("raw", ["-1", "4500.555", "100000000", '"abc"', "null", "true"])
+@pytest.mark.parametrize(
+    "raw", ["-1", "0", "0.00", '"0"', '"0.00"', "4500.555", "100000000", '"abc"', "null", "true"]
+)
 def test_invalid_prices_are_rejected(raw):
     with pytest.raises(ValidationError):
         SubscriptionCreate.model_validate_json(f'{{"name": "Pro", "monthly_price": {raw}, "annual_price": 1}}')
 
 
-@pytest.mark.parametrize("raw", ["-1", "4500.555", "100000000", '"abc"', "null", "true"])
+@pytest.mark.parametrize(
+    "raw", ["-1", "0", "0.00", '"0"', '"0.00"', "4500.555", "100000000", '"abc"', "null", "true"]
+)
 def test_invalid_annual_prices_are_rejected(raw):
     with pytest.raises(ValidationError):
         create(annual_price=raw) if raw != "null" else create(annual_price=None)
@@ -486,9 +490,13 @@ def test_an_update_has_the_same_limits_as_a_creation():
         {"name": "  "},
         {"description": "d" * 501},
         {"monthly_price": -1},
+        {"monthly_price": 0},
+        {"monthly_price": "0.00"},
         {"monthly_price": "4500.555"},
         {"monthly_price": 100000000},
         {"annual_price": -1},
+        {"annual_price": 0},
+        {"annual_price": "0.00"},
         {"trial_days": -1},
         {"trial_days": 3651},
         {"module_keys": ["Uppercase"]},

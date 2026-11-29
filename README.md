@@ -176,8 +176,8 @@ informa y cobra: **no bloquea ni suspende el acceso** al vencer. Contrato en
 
 - **Quién**: la persona **Dueña** de la organización (rol Owner), con su token. Que la organización es suya lo
   comprueba el API de clínicas: la de otra persona y una que no existe responden el mismo 404.
-- **Los cuatro estados** (`state`): `trial` (en prueba), `current` (al corriente), `overdue` (vencida) y
-  `no_charge` (importe 0.00: no hay cobro ni fecha de pago). Se **calculan al consultar** con las fechas y el
+- **Los tres estados** (`state`): `trial` (en prueba), `current` (al corriente) y `overdue` (vencida). Todo
+  plan cuesta más que 0.00 (spec 016), así que siempre hay fecha de pago. Se **calculan al consultar** con las fechas y el
   reloj: no hay tareas programadas. La respuesta trae también `trial_ends_at`, `payment_due_at`,
   `days_remaining` (redondeado hacia arriba; negativo son días de atraso), el plan, el periodo de cobro, el
   importe (texto con dos decimales, en `MXN`) y `payment_in_progress`. Todas las fechas, en UTC.

@@ -52,7 +52,9 @@ FOLDERS = [
     "6. Contrato",
     "7. Limpieza",
 ]
-REQUESTS_PER_FOLDER = [7, 12, 8, 29, 11, 14, 2, 6]
+# spec 016-positive-plan-prices: without the free plan (setup, two queries, its cleanup) and with the
+# 409 of a plan outside the catalog instead of the one of nothing to charge.
+REQUESTS_PER_FOLDER = [6, 10, 8, 29, 11, 14, 2, 5]
 OPERATIONS = {"get_subscription_period", "create_subscription_payment", "list_subscription_charges"}
 
 
@@ -281,7 +283,7 @@ def test_the_collection_exercises_the_scenarios_that_the_contract_lists(collecti
         "en prueba, faltan 9 días",
         "vencida, 26 días de atraso",
         "sin prueba",
-        "sin cobro",
+        "plan fuera del catálogo responde 409",
         "periodo de cobro anual",
         "repetirlo devuelve el mismo checkout",
         "el pago aprobado mueve la fecha un mes",

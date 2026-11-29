@@ -15,7 +15,6 @@ from decimal import Decimal
 import pytest
 
 from src.exceptions import (
-    NothingToChargeError,
     OrganizationCheckUnavailableError,
     OrganizationNotFoundError,
     OrganizationSubscriptionNotFoundError,
@@ -100,34 +99,15 @@ async def test_scenario_3_without_a_trial_the_first_payment_is_due_at_the_start(
     assert (view.state, view.days_remaining) == ("overdue", 0)
 
 
-async def test_scenario_4_a_free_amount_has_no_charge_and_no_payment_date():
-    world = new_world(plan=make_plan(monthly_price="0.00", annual_price="0.00"))
+async def test_every_period_has_a_payment_date_and_days_spec_016():
+    # Every plan costs more than 0.00 (spec 016): in trial, current or overdue there is always a
+    # payment date and the days that are left (or of delay).
+    for now in ("2026-11-25T15:30:00Z", "2027-01-10T09:00:00Z", "2026-12-10T09:00:00Z"):
+        view = await new_world(now=now).service.get_status(TOKEN, ORG_ID)
 
-    view = await world.service.get_status(TOKEN, ORG_ID)
-
-    assert view.state == "no_charge"
-    assert view.payment_due_at is None and view.days_remaining is None
-    assert view.amount == Decimal("0.00")
-    assert view.trial_ends_at == at(TRIAL_END)  # what was fixed stays
-
-
-async def test_a_free_amount_during_the_trial_or_overdue_is_always_no_charge():
-    for now in ("2026-11-25T15:30:00Z", "2026-12-10T09:00:00Z"):
-        world = new_world(now=now, plan=make_plan(monthly_price="0.00"))
-
-        assert (await world.service.get_status(TOKEN, ORG_ID)).state == "no_charge"
-
-
-async def test_only_one_of_the_two_prices_free_depends_on_the_billing_period():
-    plan = make_plan(monthly_price="0.00", annual_price="4990.00")
-
-    monthly = await new_world(plan=plan).service.get_status(TOKEN, ORG_ID)
-    annual = await new_world(
-        plan=plan, organization=make_organization(created_at=CREATED, billing_period="annual")
-    ).service.get_status(TOKEN, ORG_ID)
-
-    assert (monthly.state, monthly.amount) == ("no_charge", Decimal("0.00"))
-    assert (annual.state, annual.amount) == ("trial", Decimal("4990.00"))
+        assert view.state in {"trial", "current", "overdue"}
+        assert view.payment_due_at is not None and view.days_remaining is not None
+        assert view.amount > 0
 
 
 async def test_the_amount_follows_the_billing_period_of_the_organization():
@@ -342,16 +322,6 @@ async def test_the_amount_and_the_period_never_come_from_the_person():
     import inspect
 
     assert list(inspect.signature(new_world().service.start_payment).parameters) == ["token", "organization_id"]
-
-
-async def test_scenario_5_an_amount_of_zero_has_nothing_to_charge_and_pagos_is_not_asked():
-    world = new_world(now=OVERDUE_NOW, plan=make_plan(monthly_price="0.00", annual_price="0.00"))
-
-    with pytest.raises(NothingToChargeError):
-        await world.service.start_payment(TOKEN, ORG_ID)
-
-    assert world.payments.create_calls == [] and world.payments.get_calls == []
-    assert world.periods.charges_of() == []
 
 
 async def test_scenario_6_when_pagos_cannot_create_the_payment_no_charge_is_registered():
@@ -958,43 +928,6 @@ async def test_story_5_the_next_charge_uses_the_plan_and_billing_period_of_that_
     assert (second_charge.billing_period, second_charge.amount) == ("annual", Decimal("7990.00"))
     assert world.payments.create_calls[-1]["amount"] == 799000
     assert "anual" in world.payments.create_calls[-1]["description"]
-
-
-async def test_story_5_a_plan_that_changes_to_a_free_one_has_nothing_to_charge_and_back_again_it_is_what_it_was():
-    world = new_world(now="2026-12-10T09:00:00Z")  # overdue since 2026-12-04
-    await world.service.get_status(TOKEN, ORG_ID)
-    world.plans.plans[2] = make_plan(2, name="Plan Gratuito", monthly_price="0.00", annual_price="0.00")
-    change_plan(world, 2)
-
-    free = await world.service.get_status(TOKEN, ORG_ID)
-
-    assert free.state == "no_charge"
-    assert (free.payment_due_at, free.days_remaining) == (None, None)
-    with pytest.raises(NothingToChargeError):
-        await world.service.start_payment(TOKEN, ORG_ID)
-
-    change_plan(world, 1)
-    back = await world.service.get_status(TOKEN, ORG_ID)
-
-    assert back.state == "overdue"  # the date that was fixed, which may have passed meanwhile
-    assert back.payment_due_at == at(TRIAL_END)
-
-
-async def test_story_5_with_two_rates_only_the_free_one_has_nothing_to_charge():
-    plan = make_plan(1, monthly_price="0.00", annual_price="4990.00")
-    world = make_world(
-        now="2026-11-25T15:30:00Z",
-        organization=make_organization(created_at=CREATED),
-        plan=plan,
-        cutoff=CUTOFF_BEFORE,
-    )
-
-    monthly = await world.service.get_status(TOKEN, ORG_ID)
-    change_plan(world, 1, billing_period="annual")
-    annual = await world.service.get_status(TOKEN, ORG_ID)
-
-    assert (monthly.state, monthly.amount) == ("no_charge", Decimal("0.00"))
-    assert (annual.state, annual.amount) == ("trial", Decimal("4990.00"))
 
 
 @pytest.mark.parametrize("operation", ["get_status", "start_payment"])

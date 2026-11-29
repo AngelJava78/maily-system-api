@@ -108,13 +108,13 @@ def test_the_schemas_of_the_contract_exist(schema):
         assert name in schemas, name
 
 
-def test_the_error_codes_are_the_twenty_nine_of_the_catalog(schema):
+def test_the_error_codes_are_the_twenty_eight_of_the_catalog(schema):
     assert set(schema["components"]["schemas"]["ErrorCode"]["enum"]) == {c.value for c in ErrorCode}
     # spec 005 added the 2 codes of the registry of components; spec 006-add-subscription-type
     # added subscription_type_not_found; spec 009 retired subscription_module_prerequisite_missing
     # (net 17); spec 010-cobro-real-suscripciones added 8 clinic-subscription/payments codes and
     # spec 010-subscription-periods added its 5 (one, payments_unavailable, shared by both).
-    assert len(ErrorCode) == 29
+    assert len(ErrorCode) == 28  # spec 016-positive-plan-prices removed nothing_to_charge
 
 
 def test_the_price_is_published_as_a_string(schema):

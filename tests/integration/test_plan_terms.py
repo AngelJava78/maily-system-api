@@ -46,13 +46,14 @@ async def test_the_terms_of_a_plan_with_a_status_added_by_hand_are_read_too(db_s
     assert terms is not None and terms.id == plan_id
 
 
-async def test_the_prices_keep_their_two_decimals_and_a_free_plan_is_zero(db_session: AsyncSession):
-    plan_id = await insert_subscription(db_session, name="Gratis", monthly_price="0.00", annual_price="0")
+async def test_the_prices_keep_their_two_decimals(db_session: AsyncSession):
+    # spec 016-positive-plan-prices: there are no free plans any more; the smallest price is 0.01.
+    plan_id = await insert_subscription(db_session, name="Mínimo", monthly_price="0.01", annual_price="1")
 
     terms = await SubscriptionRepository(db_session).get_plan_terms(plan_id)
 
     assert terms is not None
-    assert (terms.monthly_price, terms.annual_price) == (Decimal("0.00"), Decimal("0.00"))
+    assert (terms.monthly_price, terms.annual_price) == (Decimal("0.01"), Decimal("1.00"))
     assert terms.trial_days == 0
     assert isinstance(terms.monthly_price, Decimal)
 
