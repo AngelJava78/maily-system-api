@@ -147,9 +147,9 @@ importe del plan vigente y que el periodo empieza en la aprobación.
 - [X] T042 [P] README: regla de suspensión y cancelación, operaciones y campos nuevos, identidad de servicio, tarea en segundo plano, variables y pasos manuales
 - [X] T043 [P] `project-definition/DATA_SCHEMA.md` con la columna y las dos tablas (`-- [spec 015-account-suspension-cancellation]`)
 - [X] T044 Colección `tests/postman/collections/MailySoft-System-Periodos.postman_collection.json` (carpeta «6. Cancelación», quince campos en las consultas), `tests/postman/docker-compose.e2e.yml` (variable obligatoria y tarea apagada) y las guardianas de `tests/contract/test_periods_postman_collection.py` (ajustes A8, A9)
-- [ ] T045 Nivel rápido `uv run pytest` en verde
-- [ ] T046 Nivel lento `uv run pytest -m ""` contra la base de Docker en verde (repetir los archivos que fallen si el contenedor se cae)
-- [ ] T047 Revisión final: sin tokens ni secretos en registros, capas (`test_layering.py`), trazabilidad del plan
+- [X] T045 Nivel rápido `uv run pytest` en verde (2026-11-29: 2435 passed, 891 deselected)
+- [X] T046 Nivel lento `uv run pytest -m ""` contra la base de Docker en verde (repetir los archivos que fallen si el contenedor se cae) (2026-11-29: 3326 passed contra PostgreSQL 17 en el puerto 5434)
+- [X] T047 Revisión final: sin tokens ni secretos en registros, capas (`test_layering.py`), trazabilidad del plan
 
 ---
 
