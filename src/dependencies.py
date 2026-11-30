@@ -8,9 +8,14 @@ is the only place that says which one, today the fictitious one of phase 1).
 The health feature (spec 005) shares one aggregation among the requests of the process, so what the
 aggregation uses cannot belong to one request: `read_enabled_components` and `ping_database` open
 their own session, and the state, the clock and the HTTP client of the checks belong to the process.
+
+The account status (spec 015) works the same way outside the requests: `build_account_status_job` wires
+the background job with functions that open their own sessions, the provider of the service token lives
+in `app.state` (created by `lifespan`) and each request gets a Notifier bound to its own session.
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
@@ -22,6 +27,7 @@ from src.config import (
     BuildInfo,
     HealthConfig,
     build_info_from,
+    get_account_status_settings,
     get_billing_settings,
     get_build_settings,
     get_dashboard_settings,
@@ -36,8 +42,12 @@ from src.integrations.dashboard_source import DashboardSource
 from src.integrations.dummy_dashboard_source import DummyDashboardSource
 from src.integrations.health_probe import HealthProbeClient
 from src.integrations.payments_api import PaymentsApiClient
+from src.integrations.service_identity import ServiceTokenProvider
 from src.integrations.users_api import UsersApiClient
 from src.models.monitored_component import MonitoredComponent
+from src.repositories.account_access_notification_repository import (
+    AccountAccessNotificationRepository,
+)
 from src.repositories.clinic_subscription_charge_repository import (
     ClinicSubscriptionChargeRepository,
 )
@@ -45,6 +55,9 @@ from src.repositories.database_health_repository import DatabaseHealthRepository
 from src.repositories.monitored_component_repository import MonitoredComponentRepository
 from src.repositories.subscription_period_repository import SubscriptionPeriodRepository
 from src.repositories.subscription_repository import SubscriptionRepository
+from src.services.account_access_notifier import AccountAccessNotifier
+from src.services.account_status_job import AccountStatusJob
+from src.services.account_status_recalculation import AccountStatusRecalculation
 from src.services.authorization_service import AuthorizationService
 from src.services.clinic_subscription_service import ClinicSubscriptionService
 from src.services.clock import Clock, SystemClock
@@ -266,15 +279,42 @@ async def get_subscription_period_repository(
     return SubscriptionPeriodRepository(session)
 
 
+# --- Account status (spec 015) ---
+
+
+async def get_service_token_provider(request: Request) -> ServiceTokenProvider | None:
+    """The token of this service's own identity (created by `lifespan`); `None` without one configured."""
+    return getattr(request.app.state, "service_token_provider", None)
+
+
+async def get_account_access_notification_repository(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AccountAccessNotificationRepository:
+    return AccountAccessNotificationRepository(session)
+
+
+async def get_account_access_notifier(
+    notifications: Annotated[
+        AccountAccessNotificationRepository, Depends(get_account_access_notification_repository)
+    ],
+    users_api: Annotated[UsersApiClient, Depends(get_users_api_client)],
+    tokens: Annotated[ServiceTokenProvider | None, Depends(get_service_token_provider)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> AccountAccessNotifier:
+    return AccountAccessNotifier(notifications, users_api, tokens, clock)
+
+
 async def get_subscription_period_service(
     periods: Annotated[SubscriptionPeriodRepository, Depends(get_subscription_period_repository)],
     subscriptions: Annotated[SubscriptionRepository, Depends(get_subscription_repository)],
     clinics_api: Annotated[ClinicsApiClient, Depends(get_clinics_api_client)],
     payments_api: Annotated[PaymentsApiClient, Depends(get_payments_api_client)],
     clock: Annotated[Clock, Depends(get_clock)],
+    notifier: Annotated[AccountAccessNotifier, Depends(get_account_access_notifier)],
 ) -> SubscriptionPeriodService:
-    """The cutoff date (FR-039) and the return address of the payments (spec 011, FR-001) are read once at
-    start-up; the clock is the one that the tests replace."""
+    """The cutoff date (FR-039), the return address of the payments (spec 011, FR-001) and the entry into
+    force of the account rules (spec 015, FR-018) are read once at start-up; the clock is the one that the
+    tests replace."""
     return SubscriptionPeriodService(
         periods,
         subscriptions,
@@ -283,4 +323,67 @@ async def get_subscription_period_service(
         clock,
         get_billing_settings().billing_cutoff_at,
         return_url=get_payments_settings().payments_return_url,
+        restrictions_start_at=get_account_status_settings().account_restrictions_start_at,
+        notifier=notifier,
+    )
+
+
+def build_account_status_job(
+    http_client: httpx.AsyncClient,
+    tokens: ServiceTokenProvider | None,
+    clock: Clock = _SYSTEM_CLOCK,
+) -> AccountStatusJob:
+    """The background job of the account status (spec 015, FR-015, FR-016), wired with its own sessions.
+
+    The recalculation reads the clinics API with the service token, and the payments API with the service
+    token that already exists (`PAGOS_API_SERVICE_TOKEN`, research R12); every organization is worked
+    with a session of its own, so one that fails does not stop the others.
+    """
+    integration = get_integration_settings()
+    payments = get_payments_settings()
+    users_api = UsersApiClient(http_client, integration.users_api_base_url, integration.users_api_timeout_seconds)
+    clinics_api = ClinicsApiClient(
+        http_client, integration.clinics_api_base_url, integration.clinics_api_timeout_seconds
+    )
+    payments_api = PaymentsApiClient(
+        http_client,
+        payments.payments_api_base_url,
+        payments.payments_api_timeout_seconds,
+        integration.pagos_api_service_token,
+    )
+    settings = get_account_status_settings()
+
+    @asynccontextmanager
+    async def period_service() -> AsyncIterator[SubscriptionPeriodService]:
+        async with get_session_factory()() as session:
+            notifier = AccountAccessNotifier(
+                AccountAccessNotificationRepository(session), users_api, tokens, clock
+            )
+            yield SubscriptionPeriodService(
+                SubscriptionPeriodRepository(session),
+                SubscriptionRepository(session),
+                clinics_api,
+                payments_api,
+                clock,
+                get_billing_settings().billing_cutoff_at,
+                return_url=payments.payments_return_url,
+                restrictions_start_at=settings.account_restrictions_start_at,
+                notifier=notifier,
+            )
+
+    async def retry_pending() -> None:
+        async with get_session_factory()() as session:
+            notifier = AccountAccessNotifier(
+                AccountAccessNotificationRepository(session), users_api, tokens, clock
+            )
+            await notifier.retry_pending()
+
+    recalculation = AccountStatusRecalculation(
+        period_services=period_service, clinics_api=clinics_api, tokens=tokens
+    )
+    return AccountStatusJob(
+        recalculate=recalculation.run_once,
+        retry_pending=retry_pending,
+        recalculation_interval_seconds=settings.account_status_recalculation_interval_seconds,
+        retry_interval_seconds=settings.account_access_retry_interval_seconds,
     )

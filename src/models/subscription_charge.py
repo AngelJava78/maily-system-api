@@ -58,7 +58,7 @@ class SubscriptionCharge(Base):
     It only keeps what this service itself requested (amount, currency, period) and its own result:
     the status of the payment and its checkout address belong to the payments API and are asked for on
     every use (Principle IX). It must match migration 0008, widened by migration 0010 (the `plan`
-    column) and migration 0011 (`concept`, `payment_method`).
+    column), migration 0011 (`concept`, `payment_method`) and migration 0013 (`initiated_at`).
     """
 
     __tablename__ = "subscription_charges"
@@ -140,6 +140,11 @@ class SubscriptionCharge(Base):
     # Spec 014: how a resolved charge was paid, set only when it resolves (applied or closed) from what
     # Pagos reports; `NULL` while still pending, and for every charge resolved before this column existed.
     payment_method: Mapped[str | None] = mapped_column(String(10))
+    # Spec 015 (research R2): when this service registered the charge, by its own clock (the grace of
+    # 72 hours depends on it). The rows that predate migration 0013 took their `created_at`.
+    initiated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")
+    )
     # The payment date that this charge settles: the one that was current when it was started.
     settles_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # 1 + the charges that already had the same conditions (research R6).

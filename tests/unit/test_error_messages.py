@@ -106,6 +106,8 @@ def test_the_error_codes_are_exactly_the_twenty_nine_of_the_catalog():
         "organization_not_found",
         "organization_check_unavailable",
         "organization_subscription_not_found",
+        # spec 015-account-suspension-cancellation
+        "already_cancelled",
     }
 
 

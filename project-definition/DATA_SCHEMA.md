@@ -7,7 +7,8 @@ introduce. Hoy coincide con lo que entregan las migraciones `0001` y `0002` (esq
 iniciales de `001-subscriptions-api`), `0003` (`004-correct-subscriptions-api`), `0004`
 (`005-health-monitoring`), `0005` (`006-add-subscription-type`), `0006`
 (`007-add-clinics-limit`), `0007` (`008-subscription-modules-table`), `0008`
-(`010-cobro-real-suscripciones`) y `0009` (`010-subscription-periods`), y con
+(`010-cobro-real-suscripciones`), `0009` (`010-subscription-periods`), `0010` a `0012` (specs 013, 014 y
+016) y `0013` (`015-account-suspension-cancellation`), y con
 `specs/008-subscription-modules-table/contracts/database-schema.sql` (el esquema completo vigente
 de `subscriptions`, ya sin `module_keys`, y de la tabla nueva `subscription_modules`; el de
 `007-add-clinics-limit` quedó superado por esta feature solo en esos dos puntos),
@@ -16,7 +17,8 @@ de `subscriptions`, ya sin `module_keys`, y de la tabla nueva `subscription_modu
 el historial de cobros contra `mailySoft-pagos`; qué clínica tiene qué plan vive en el futuro
 servicio de Clínicas, no aquí — ver ese plan.md) y
 `specs/010-subscription-periods/contracts/database-schema.sql` (`subscription_periods` y
-`subscription_charges`).
+`subscription_charges`) y `specs/015-account-suspension-cancellation/contracts/database-schema.sql`
+(`subscription_charges.initiated_at`, `subscription_cancellations` y `account_access_notifications`).
 
 La asignación del tipo a las suscripciones que ya existían (FR-009/FR-010 de `006-add-subscription-type`)
 no es parte de este esquema: la ejecuta, una sola vez, `src/scripts/backfill_subscription_types.py`
@@ -61,6 +63,9 @@ PostgreSQL les pone el automático (`<tabla>_pkey`, `<tabla>_<columna>_key`, `<t
 | `subscription_charges_amount_check`, `subscription_charges_currency_check`, `subscription_charges_billing_period_check`, `subscription_charges_attempt_check`, `subscription_charges_status_check`, `subscription_charges_closed_reason_check` | El importe es mayor que 0; la moneda es `MXN`; el periodo es `monthly` o `annual`; el intento es 1 o más; el estado es `pending`, `applied` o `closed`; el motivo de cierre es `rejected`, `cancelled`, `inconsistent` o `refunded` -- [spec 010-subscription-periods] |
 | `subscription_charges_resolution_check` | El estado fija qué columnas llevan valor: `pending` no tiene motivo, periodo cubierto ni fecha de resolución; `applied` tiene periodo cubierto y fecha; `closed` tiene motivo y fecha pero no periodo -- [spec 010-subscription-periods] |
 | `payment_method_check` | `payment_method` es `null`, `card`, `oxxo` o `transfer` -- [spec 014-charges-payment-method-concept] |
+| `subscription_cancellations_active_key` | Índice único parcial (`WHERE outcome = 'active'`): a lo sumo una cancelación vigente por organización; decide dos solicitudes simultáneas -- [spec 015-account-suspension-cancellation] |
+| `subscription_cancellations_outcome_check`, `subscription_cancellations_cancels_at_check`, `subscription_cancellations_reason_check`, `subscription_cancellations_resolution_check` | El desenlace es `active`, `resumed` o `paid`; la fecha de efecto no es anterior a la solicitud; el motivo tiene de 1 a 500 caracteres o es `null`; `active` no tiene resolución, `resumed` tiene fecha de resolución y `paid` tiene fecha pero no `resolved_by` -- [spec 015-account-suspension-cancellation] |
+| `account_access_notifications_reason_check`, `account_access_notifications_dates_check`, `account_access_notifications_status_check`, `account_access_notifications_attempts_check` | El motivo es `non_payment`, `cancelled` o `null`; sin fechas no hay motivo y con fechas sí, y `read_only_from` no es posterior a `blocked_from`; el estado es `pending` o `confirmed` y solo `confirmed` tiene `confirmed_at`; los intentos son 0 o más -- [spec 015-account-suspension-cancellation] |
 
 Los índices con nombre explícito son `subscriptions_name_not_deleted_key` (el servicio lo usa para
 traducir un nombre repetido a un 409) y `monitored_components_code_not_deleted_key` (traduce un código de
@@ -342,6 +347,7 @@ CREATE TABLE subscription_charges (
 	plan varchar(100), -- [spec 013-charges-plan-and-status-filter] foto del nombre del plan al crear el cobro; null en los anteriores a esta columna
 	concept varchar(500), -- [spec 014-charges-payment-method-concept] foto del concepto amigable (el mismo texto que se le manda a Pagos); null en los anteriores a esta columna
 	payment_method varchar(10), -- [spec 014-charges-payment-method-concept] `card`/`oxxo`/`transfer`; solo cuando el cobro se resuelve y Pagos reportó un método reconocido
+	initiated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP, -- [spec 015-account-suspension-cancellation FR-003] cuándo lo registró el servicio, con su reloj (la gracia de 72 h depende de él); la migración 0013 rellena las filas anteriores con created_at
 	settles_due_at timestamptz NOT NULL, -- [spec 010 FR-022] la fecha de pago que salda
 	attempt integer NOT NULL, -- [spec 010 FR-022, FR-023] 1 + intentos previos ya terminados con las mismas condiciones
 	status varchar(10) NOT NULL DEFAULT 'pending',
@@ -382,5 +388,82 @@ CREATE UNIQUE INDEX subscription_charges_pending_terms_key
 
 CREATE TRIGGER subscription_charges_set_updated_at
 	BEFORE UPDATE ON subscription_charges
+	FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------------------------------------------------------------------------------------------
+-- Solicitudes de cancelación del plan  -- [spec 015-account-suspension-cancellation FR-007 a FR-013]
+-- Historial: una fila por solicitud, a lo sumo una vigente (`active`) por organización. Una vigente está
+-- programada hasta `cancels_at` y en efecto desde entonces (se calcula, no se escribe). Termina reanudada
+-- (`resumed`, antes de su fecha) o por pago (`paid`, en la misma transacción que aplica el cobro).
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE subscription_cancellations (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	organization_id uuid NOT NULL REFERENCES subscription_periods (organization_id),
+	requested_by uuid, -- [spec 015 FR-013] user.id de Usuarios (/authorization/me); NULL si no lo informó
+	requested_at timestamptz NOT NULL,
+	cancels_at timestamptz NOT NULL, -- [spec 015 FR-008] D' si está en el futuro; si no, requested_at
+	reason varchar(500), -- [spec 015 FR-007] sin espacios en los extremos
+	outcome varchar(10) NOT NULL DEFAULT 'active', -- active | resumed | paid
+	resolved_at timestamptz,
+	resolved_by uuid, -- quién la reanudó
+	created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT subscription_cancellations_outcome_check CHECK (outcome IN ('active', 'resumed', 'paid')),
+	CONSTRAINT subscription_cancellations_cancels_at_check CHECK (cancels_at >= requested_at),
+	CONSTRAINT subscription_cancellations_reason_check
+		CHECK (reason IS NULL OR char_length(reason) BETWEEN 1 AND 500),
+	CONSTRAINT subscription_cancellations_resolution_check CHECK (
+		(outcome = 'active' AND resolved_at IS NULL AND resolved_by IS NULL)
+		OR (outcome = 'resumed' AND resolved_at IS NOT NULL)
+		OR (outcome = 'paid' AND resolved_at IS NOT NULL AND resolved_by IS NULL)
+	)
+);
+
+-- [spec 015 FR-010] a lo sumo una cancelación vigente por organización.
+CREATE UNIQUE INDEX subscription_cancellations_active_key
+	ON subscription_cancellations (organization_id) WHERE outcome = 'active';
+CREATE INDEX subscription_cancellations_organization_idx
+	ON subscription_cancellations (organization_id, requested_at);
+
+CREATE TRIGGER subscription_cancellations_set_updated_at
+	BEFORE UPDATE ON subscription_cancellations
+	FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------------------------------------------------------------------------------------------
+-- Aviso del acceso de la cuenta a Usuarios  -- [spec 015-account-suspension-cancellation FR-014, FR-015]
+-- Bandeja de salida: una fila por organización (el tenant_id de Usuarios) con lo último que esta API
+-- calculó y si Usuarios lo confirmó. Solo guarda lo que esta API calculó, nada de otro API. computed_at
+-- solo cambia cuando cambian los valores y siempre crece.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE account_access_notifications (
+	organization_id uuid PRIMARY KEY REFERENCES subscription_periods (organization_id),
+	read_only_from timestamptz,
+	blocked_from timestamptz,
+	reason varchar(20), -- non_payment | cancelled
+	computed_at timestamptz NOT NULL,
+	status varchar(10) NOT NULL DEFAULT 'pending', -- pending | confirmed
+	attempts integer NOT NULL DEFAULT 0, -- envíos fallidos desde el último cálculo
+	last_attempt_at timestamptz,
+	confirmed_at timestamptz,
+	created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT account_access_notifications_reason_check
+		CHECK (reason IS NULL OR reason IN ('non_payment', 'cancelled')),
+	CONSTRAINT account_access_notifications_dates_check CHECK (
+		((read_only_from IS NULL AND blocked_from IS NULL) = (reason IS NULL))
+		AND (read_only_from IS NULL OR blocked_from IS NULL OR read_only_from <= blocked_from)
+	),
+	CONSTRAINT account_access_notifications_status_check CHECK (
+		status IN ('pending', 'confirmed') AND ((status = 'confirmed') = (confirmed_at IS NOT NULL))
+	),
+	CONSTRAINT account_access_notifications_attempts_check CHECK (attempts >= 0)
+);
+
+-- [spec 015 FR-015] los reintentos solo leen los pendientes, el menos reciente primero.
+CREATE INDEX account_access_notifications_pending_idx
+	ON account_access_notifications (last_attempt_at) WHERE status = 'pending';
+
+CREATE TRIGGER account_access_notifications_set_updated_at
+	BEFORE UPDATE ON account_access_notifications
 	FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 ```

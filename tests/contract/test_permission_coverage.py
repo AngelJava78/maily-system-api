@@ -41,13 +41,20 @@ EXPECTED_PERMISSIONS = {
     "get_subscription_period": "subscription_periods:read",
     "create_subscription_payment": "subscription_periods:write",
     "list_subscription_charges": "subscription_periods:read",
+    # spec 015-account-suspension-cancellation: cancel and resume, same permission as paying.
+    "create_subscription_cancellation": "subscription_periods:write",
+    "delete_subscription_cancellation": "subscription_periods:write",
 }
 # charge_clinic_subscription is checked with GET /authorization/me, not /check (research R1): it
 # also needs the caller's own tenant_id to match the subscription's, which none of the stub tokens
 # this file's generic battery registers carries. Its own access-control matrix (401/403 missing
 # permission/403 password_change_required/503 Usuarios down/404 tenant mismatch/success) is
 # covered on its own in test_clinic_subscriptions_access_control.py instead.
-ME_BASED_OPERATIONS = frozenset({"charge_clinic_subscription"})
+# Spec 015 (research R5): cancelling and resuming are checked with /me too, which also says who the
+# person is (FR-013); their access matrix lives in test_account_cancellation_access_control.py.
+ME_BASED_OPERATIONS = frozenset(
+    {"charge_clinic_subscription", "create_subscription_cancellation", "delete_subscription_cancellation"}
+)
 # The documentation and the public health routes that spec 005 defines (Principle VIII exception).
 PUBLIC_ROUTES = {
     "/openapi.json",
@@ -191,7 +198,18 @@ async def snapshot(api: Api) -> list[tuple]:
     charges = await api.fetch_all(
         "SELECT id, organization_id, payment_id, status, updated_at FROM subscription_charges ORDER BY id"
     )
-    return subscriptions + components + clinic_subscription_charges + periods + charges
+    # spec 015: the cancellations and the outbox of the notifications to the users API.
+    cancellations = await api.fetch_all(
+        "SELECT id, organization_id, outcome, updated_at FROM subscription_cancellations ORDER BY id"
+    )
+    notifications = await api.fetch_all(
+        "SELECT organization_id, computed_at, status, updated_at FROM account_access_notifications "
+        "ORDER BY organization_id"
+    )
+    return (
+        subscriptions + components + clinic_subscription_charges + periods + charges + cancellations
+        + notifications
+    )
 
 
 @pytest.fixture

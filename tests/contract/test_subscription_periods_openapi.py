@@ -46,9 +46,24 @@ PERIOD_FIELDS = {
     "amount",
     "currency",
     "payment_in_progress",
+    # spec 015-account-suspension-cancellation: the status of the account
+    "account_status",
+    "access",
+    "read_only_from",
+    "blocked_from",
+    "cancels_at",
+    "cancellation_reason",
 }
 # spec 016-positive-plan-prices: `payment_due_at` and `days_remaining` are never null any more.
-NULLABLE_FIELDS = {"trial_ends_at", "payment_in_progress"}
+# spec 015: the four dates and the reason of the account status are nullable, as agreed.
+NULLABLE_FIELDS = {
+    "trial_ends_at",
+    "payment_in_progress",
+    "read_only_from",
+    "blocked_from",
+    "cancels_at",
+    "cancellation_reason",
+}
 PAYMENT_FIELDS = {"checkout_url", "amount", "currency", "billing_period"}
 NEW_CODES = {
     "organization_not_found",
@@ -169,7 +184,7 @@ def test_the_examples_of_the_consultation_show_only_real_fields_and_every_one_th
 ):
     # FastAPI drops the `null` values of an example when it generates the document (the examples of the
     # health routes lose theirs in the same way), so an example shows the fields that have a value. The
-    # schema is what says that the nine are always present: required, and `null` where it applies.
+    # schema is what says that the fifteen are always present: required, and `null` where it applies.
     examples = consult["responses"]["200"]["content"]["application/json"]["examples"]
 
     assert examples
@@ -190,7 +205,7 @@ def test_the_examples_of_the_payment_always_have_the_four_fields(pay: dict):
 # --- the schemas ---
 
 
-def test_the_period_publishes_nine_required_fields(schema: dict):
+def test_the_period_publishes_fifteen_required_fields(schema: dict):
     period = schema["components"]["schemas"]["SubscriptionPeriodRead"]
 
     assert set(period["required"]) == set(period["properties"]) == PERIOD_FIELDS
@@ -202,8 +217,8 @@ def test_the_period_publishes_nine_required_fields(schema: dict):
         assert {"type": "null"} in properties[name]["anyOf"], name
     for name in PERIOD_FIELDS - NULLABLE_FIELDS:
         assert "anyOf" not in properties[name], name
-    # What the examples cannot show: that the nine are always present, `null` when they do not apply.
-    assert "nueve campos siempre están presentes" in period["description"]
+    # What the examples cannot show: that the fifteen are always present, `null` when they do not apply.
+    assert "quince campos siempre están presentes" in period["description"]
     assert {"type": "string", "format": "date-time"} in properties["trial_ends_at"]["anyOf"]
     assert properties["days_remaining"]["type"] == "integer"
     assert properties["payment_due_at"] == {**properties["payment_due_at"], "type": "string", "format": "date-time"}
@@ -332,3 +347,87 @@ def test_the_contract_no_longer_mentions_no_charge_or_nothing_to_charge_spec_016
 
     assert "no_charge" not in text
     assert "nothing_to_charge" not in text
+
+
+# =================== spec 015: cancelling and resuming, and the status of the account ===================
+
+CANCELLATION_PATH = "/api/v1/subscription-periods/{organization_id}/cancellation"
+CANCELLATION_STATUSES = {"200", "401", "403", "404", "409", "422", "500", "503"}
+
+
+@pytest.fixture(scope="module")
+def cancel_operation(schema: dict) -> dict:
+    return schema["paths"][CANCELLATION_PATH]["post"]
+
+
+@pytest.fixture(scope="module")
+def resume_operation(schema: dict) -> dict:
+    return schema["paths"][CANCELLATION_PATH]["delete"]
+
+
+def test_cancel_and_resume_are_published_on_the_cancellation_subresource(schema: dict):
+    operations = schema["paths"][CANCELLATION_PATH]
+
+    assert sorted(operations) == ["delete", "post"]
+    assert operations["post"]["operationId"] == "create_subscription_cancellation"
+    assert operations["delete"]["operationId"] == "delete_subscription_cancellation"
+
+
+def test_both_need_the_token_and_the_write_permission(cancel_operation: dict, resume_operation: dict):
+    for operation in (cancel_operation, resume_operation):
+        assert operation["security"] == [{"BearerAuth": []}]
+        assert operation["x-required-permission"] == "subscription_periods:write"
+        assert operation["tags"] == ["subscription-periods"]
+        assert "Permiso requerido: `subscription_periods:write`" in operation["description"]
+        assert operation["summary"] and operation["description"]
+
+
+def test_both_answer_the_period_and_document_every_status(cancel_operation: dict, resume_operation: dict):
+    for operation in (cancel_operation, resume_operation):
+        assert set(operation["responses"]) == CANCELLATION_STATUSES
+        assert ref_of(operation["responses"]["200"]) == "SubscriptionPeriodRead"
+        assert "Cache-Control" in operation["responses"]["200"]["headers"]
+        conflict = operation["responses"]["409"]["content"]["application/json"]["examples"]
+        assert {example["value"]["code"] for example in conflict.values()} == {
+            "already_cancelled",
+            "organization_subscription_not_found",
+        }
+        forbidden = operation["responses"]["403"]["content"]["application/json"]["examples"]
+        assert {example["value"]["code"] for example in forbidden.values()} == {
+            "permission_denied",
+            "password_change_required",
+        }
+
+
+def test_cancelling_takes_an_optional_body_with_only_the_reason(schema: dict, cancel_operation: dict, resume_operation: dict):
+    body = cancel_operation["requestBody"]
+    assert body.get("required", False) is False
+    request = schema["components"]["schemas"]["SubscriptionCancellationCreate"]
+    assert set(request["properties"]) == {"reason"}
+    assert request["additionalProperties"] is False
+    reason = request["properties"]["reason"]
+    assert {"type": "string", "minLength": 1, "maxLength": 500} in reason["anyOf"]
+    assert reason["description"]
+    assert "requestBody" not in resume_operation
+
+
+def test_the_status_of_the_account_is_published_with_its_values(schema: dict):
+    properties = schema["components"]["schemas"]["SubscriptionPeriodRead"]["properties"]
+
+    assert properties["account_status"]["enum"] == ["active", "suspended", "cancelled"]
+    assert properties["access"]["enum"] == ["full", "read_only", "blocked"]
+    for name in ("read_only_from", "blocked_from", "cancels_at"):
+        assert {"type": "string", "format": "date-time"} in properties[name]["anyOf"], name
+
+
+def test_the_new_error_code_is_part_of_the_catalog(schema: dict):
+    assert "already_cancelled" in schema["components"]["schemas"]["ErrorCode"]["enum"]
+
+
+def test_the_description_no_longer_says_that_the_api_never_suspends(schema: dict):
+    text = schema["info"]["description"] + next(
+        tag["description"] for tag in schema["tags"] if tag["name"] == "subscription-periods"
+    )
+
+    assert "no bloquea ni suspende" not in text
+    assert "Suspendida" in schema["info"]["description"] and "Cancelada" in schema["info"]["description"]

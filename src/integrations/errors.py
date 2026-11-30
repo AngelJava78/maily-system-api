@@ -82,6 +82,22 @@ class PaymentsApiPermissionDenied(PaymentsApiUnavailable):
         super().__init__("The payments API denied the operation")
 
 
+class ServiceIdentityUnavailable(IntegrationError):
+    """The token of this service's own identity could not be had from Auth0 (spec 015, research R9)."""
+
+    def __init__(self) -> None:
+        super().__init__("The token of the service identity is not available")
+
+
+class AccountAccessNotAccepted(UsersApiUnavailable):
+    """The users API answered the account access with 401, 403 (configuration) or 422 (a bug of this
+    service), spec 015. A kind of `UsersApiUnavailable`: the notification stays pending all the same."""
+
+    def __init__(self, status_code: int) -> None:
+        super().__init__()
+        self.status_code = status_code
+
+
 class PaymentsApiIdempotencyConflict(PaymentsApiUnavailable):
     """The same `Idempotency-Key` was already used with different data (Pagos' 409)."""
 

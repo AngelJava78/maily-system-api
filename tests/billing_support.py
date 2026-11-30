@@ -30,6 +30,7 @@ from src.models.subscription_charge import (
     ChargeStatus,
     SubscriptionCharge,
 )
+from src.models.subscription_cancellation import CancellationOutcome, SubscriptionCancellation
 from src.models.subscription_period import SubscriptionPeriod
 from src.repositories.errors import ForeignKeyViolationError, UniqueViolationError
 from src.repositories.subscription_period_repository import ApplyOutcome
@@ -142,6 +143,9 @@ class FakePaymentsApi:
         self.get_calls: list[tuple[str, uuid.UUID]] = []
         self.fail_create = False
         self.fail_get: bool | set[uuid.UUID] = False
+        # Spec 015: the reads with the service token (the periodic recalculation).
+        self.service_get_calls: list[uuid.UUID] = []
+        self.fail_service_get = False
         self.crash_get = False  # a programming error, not a failure of the other API
         self.create_without_checkout = False
         # A payments API that gives a new payment for a key that it already knows: it must not happen,
@@ -215,6 +219,12 @@ class FakePaymentsApi:
             raise PaymentsApiUnavailable()  # a 404
         return self._read(payment_id)
 
+    async def get_payment_as_service(self, payment_id: uuid.UUID) -> PaymentRecord:
+        self.service_get_calls.append(payment_id)
+        if self.fail_service_get or payment_id not in self.payments:
+            raise PaymentsApiUnavailable()
+        return self._read(payment_id)
+
     def _read(self, payment_id: uuid.UUID) -> PaymentRecord:
         payment = self.payments[payment_id]
         if self.create_without_checkout and payment.status == "pending":
@@ -283,6 +293,8 @@ class FakePeriodRepository:
     def __init__(self, now: datetime = _EPOCH) -> None:
         self.periods: dict[uuid.UUID, SubscriptionPeriod] = {}
         self.charges: dict[uuid.UUID, SubscriptionCharge] = {}
+        # Spec 015: every cancellation request, in order.
+        self.cancellations: list[SubscriptionCancellation] = []
         self.calls: Counter[str] = Counter()
         self.before_apply: list[Callable[[], None]] = []
         self._now = now
@@ -364,6 +376,7 @@ class FakePeriodRepository:
         currency: str = "MXN",
         plan: str | None = None,
         concept: str | None = None,
+        initiated_at: datetime | None = None,
     ) -> SubscriptionCharge:
         self.calls["add_charge"] += 1
         if organization_id not in self.periods:
@@ -402,6 +415,7 @@ class FakePeriodRepository:
             resolved_at=None,
             created_at=_EPOCH + timedelta(seconds=number),
             updated_at=_EPOCH + timedelta(seconds=number),
+            initiated_at=initiated_at or _EPOCH + timedelta(seconds=number),
         )
         self.charges[charge.id] = charge
         return charge
@@ -450,6 +464,10 @@ class FakePeriodRepository:
         charge.resolved_at = resolved_at
         charge.payment_method = payment_method
         period.paid_until = period_ends_at
+        for cancellation in self.cancellations:  # spec 015: a payment ends the cancellation in force
+            if cancellation.organization_id == organization_id and cancellation.outcome == CancellationOutcome.ACTIVE:
+                cancellation.outcome = CancellationOutcome.PAID
+                cancellation.resolved_at = resolved_at
         return ApplyOutcome.APPLIED
 
     async def list_charges(
@@ -463,6 +481,66 @@ class FakePeriodRepository:
         total = len(charges)
         start = (page - 1) * page_size
         return charges[start : start + page_size], total
+
+    # --- spec 015: the cancellations and the recalculation ---
+
+    async def get_active_cancellation(self, organization_id: uuid.UUID) -> SubscriptionCancellation | None:
+        self.calls["get_active_cancellation"] += 1
+        return next(
+            (
+                c
+                for c in self.cancellations
+                if c.organization_id == organization_id and c.outcome == CancellationOutcome.ACTIVE
+            ),
+            None,
+        )
+
+    async def create_cancellation(
+        self,
+        *,
+        organization_id: uuid.UUID,
+        requested_by: uuid.UUID | None,
+        requested_at: datetime,
+        cancels_at: datetime,
+        reason: str | None,
+    ) -> tuple[SubscriptionCancellation, bool]:
+        self.calls["create_cancellation"] += 1
+        if organization_id not in self.periods:
+            raise ForeignKeyViolationError("subscription_cancellations_organization_id_fkey")
+        active = await self.get_active_cancellation(organization_id)
+        if active is not None:
+            return active, False
+        cancellation = SubscriptionCancellation(
+            id=uuid.UUID(f"00000000-0000-4000-a000-{len(self.cancellations) + 1:012x}"),
+            organization_id=organization_id,
+            requested_by=requested_by,
+            requested_at=requested_at,
+            cancels_at=cancels_at,
+            reason=reason,
+            outcome=CancellationOutcome.ACTIVE,
+            resolved_at=None,
+            resolved_by=None,
+        )
+        self.cancellations.append(cancellation)
+        return cancellation, True
+
+    async def resume_cancellation(
+        self, cancellation_id: uuid.UUID, *, resolved_at: datetime, resolved_by: uuid.UUID | None
+    ) -> bool:
+        self.calls["resume_cancellation"] += 1
+        for cancellation in self.cancellations:
+            if cancellation.id == cancellation_id and cancellation.outcome == CancellationOutcome.ACTIVE:
+                cancellation.outcome = CancellationOutcome.RESUMED
+                cancellation.resolved_at = resolved_at
+                cancellation.resolved_by = resolved_by
+                return True
+        return False
+
+    async def list_organization_ids(self, *, after: uuid.UUID | None = None, limit: int = 100) -> list[uuid.UUID]:
+        ids = sorted(self.periods)
+        if after is not None:
+            ids = [i for i in ids if i > after]
+        return ids[:limit]
 
     # --- helpers for the tests ---
 
@@ -495,6 +573,8 @@ def make_world(
     plan: PlanTerms | None = None,
     cutoff: str = "2020-01-01T00:00:00Z",
     return_url: str | None = None,
+    restrictions_start_at: str = "2020-01-01T00:00:00Z",
+    notifier: Any = None,
 ) -> World:
     """A Service with doubles: the organization of `make_organization()` on the plan of `make_plan()`.
 
@@ -515,6 +595,8 @@ def make_world(
         clock=clock,
         cutoff=at(cutoff),
         return_url=return_url,
+        restrictions_start_at=at(restrictions_start_at),
+        notifier=notifier,
     )
     return World(service, organizations, payments, periods, plans, clock)
 
@@ -562,6 +644,54 @@ class BillingApi:
 
     async def list_charges(self, organization_id: uuid.UUID | str = ORG_ID, **kwargs: Any) -> httpx.Response:
         return await self.client.get(f"{PERIODS_URL}/{organization_id}/charges", **kwargs)
+
+    # --- spec 015: cancelling and resuming, and what Usuarios received ---
+
+    async def cancel(self, organization_id: uuid.UUID | str = ORG_ID, **kwargs: Any) -> httpx.Response:
+        return await self.client.post(f"{PERIODS_URL}/{organization_id}/cancellation", **kwargs)
+
+    async def resume(self, organization_id: uuid.UUID | str = ORG_ID, **kwargs: Any) -> httpx.Response:
+        return await self.client.delete(f"{PERIODS_URL}/{organization_id}/cancellation", **kwargs)
+
+    async def enable_service_identity(self, token: str = "service-identity-e2e") -> None:
+        """Give the application a service identity whose token the users simulation accepts for
+        `account_access:update` (spec 015): from then on the account access reaches the simulation."""
+        from src.dependencies import get_service_token_provider
+
+        await grant(self.users_stub, token, ["account_access:update"])
+
+        class _Tokens:
+            async def get_token(self) -> str:
+                return token
+
+            def forget(self) -> None:
+                return None
+
+        async def provider() -> _Tokens:
+            return _Tokens()
+
+        self.app.dependency_overrides[get_service_token_provider] = provider
+
+    async def account_access(self) -> dict[str, Any]:
+        """What the users simulation registered, by tenant."""
+        return (await self.users_stub.get("/__test__/account-access")).json()
+
+    async def account_access_calls(self) -> list[dict[str, Any]]:
+        return [call for call in await self.users_calls() if call["path"].endswith("/account-access")]
+
+    async def notifications(self) -> list[tuple[Any, ...]]:
+        return await fetch_all(
+            self.engine,
+            "SELECT organization_id, read_only_from, blocked_from, reason, status, attempts "
+            "FROM account_access_notifications ORDER BY organization_id",
+        )
+
+    async def cancellations(self) -> list[tuple[Any, ...]]:
+        return await fetch_all(
+            self.engine,
+            "SELECT organization_id, requested_at, cancels_at, reason, outcome, resolved_at "
+            "FROM subscription_cancellations ORDER BY requested_at, id",
+        )
 
     # --- preparing scenarios ---
 

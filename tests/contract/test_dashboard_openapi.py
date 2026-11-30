@@ -119,7 +119,8 @@ def test_no_error_code_was_added(schema):
     # 17); spec 010-cobro-real-suscripciones added 8 clinic-subscription/payments codes and
     # spec 010-subscription-periods added 5 more (one, payments_unavailable, shared by both). No
     # dashboard impact either way.
-    assert len(ErrorCode) == 28  # spec 016-positive-plan-prices removed nothing_to_charge
+    # spec 016-positive-plan-prices removed nothing_to_charge and spec 015 added already_cancelled.
+    assert len(ErrorCode) == 29
 
 
 # The public health routes of spec 005 (Principle VIII exception): the only operations without security.
@@ -144,5 +145,6 @@ def test_the_version_of_the_api_does_not_change_when_an_operation_is_added(schem
     # The dashboard (spec 003) added an operation without bumping the version; spec 004, 006 and
     # 007 later bumped it on their own (breaking changes to the subscriptions schema), not because
     # of this operation. Spec 010 (subscription periods) bumped it to 4.1.0: two new operations and
-    # five new error codes, compatible with everything that came before.
-    assert schema["info"]["version"] == "4.1.0"
+    # five new error codes, compatible with everything that came before. Spec 015 (account suspension
+    # and cancellation) bumped it to 4.2.0: two new operations, one new error code, new fields.
+    assert schema["info"]["version"] == "4.2.0"

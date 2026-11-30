@@ -8,7 +8,8 @@ texts of another one. The texts come from `specs/004-correct-subscriptions-api/c
 the registry of monitored components, from `specs/005-health-monitoring/contracts/error-catalog.md`;
 the module-related codes that survive `009-remove-module-dependencies` are documented in
 `specs/009-remove-module-dependencies/contracts/error-catalog.md`, and the five codes of the
-subscription periods in `specs/010-subscription-periods/contracts/error-catalog.md`. They must not be
+subscription periods in `specs/010-subscription-periods/contracts/error-catalog.md` and the one of the
+account status in `specs/015-account-suspension-cancellation/contracts/api-contract.md`. They must not be
 paraphrased.
 """
 
@@ -44,6 +45,7 @@ class ErrorCode(StrEnum):
     ORGANIZATION_NOT_FOUND = "organization_not_found"
     ORGANIZATION_CHECK_UNAVAILABLE = "organization_check_unavailable"
     ORGANIZATION_SUBSCRIPTION_NOT_FOUND = "organization_subscription_not_found"
+    ALREADY_CANCELLED = "already_cancelled"
 
 
 # --- Access control ---
@@ -138,6 +140,11 @@ ORGANIZATION_SUBSCRIPTION_NOT_FOUND_MESSAGE = (
     "El plan de la organización no existe en el catálogo de suscripciones."
 )
 
+# --- Domain errors of the account status (spec 015-account-suspension-cancellation) ---
+
+# Cancelling or resuming an account whose cancellation already took effect: the only way back is paying.
+ALREADY_CANCELLED_MESSAGE = "La cuenta ya está cancelada. Para volver a usarla, realice su pago."
+
 # --- Generic errors ---
 
 VALIDATION_ERROR_MESSAGE = "Hay datos no válidos en la solicitud."
@@ -218,6 +225,9 @@ DASHBOARD_LIMIT_INVALID_MESSAGE = (
 # --- Validation messages of the subscription periods (spec 010, contracts/error-catalog.md) ---
 
 ORGANIZATION_ID_INVALID_MESSAGE = "El identificador de la organización debe ser un UUID."
+# The reason of a cancellation (spec 015, FR-007): 1 to 500 characters once the outer spaces are removed.
+CANCELLATION_REASON_INVALID_MESSAGE = "El motivo de la cancelación debe tener de 1 a 500 caracteres."
+CANCELLATION_REASON_NOT_TEXT_MESSAGE = "El motivo de la cancelación debe ser un texto."
 
 # --- Validation messages of the registry of components (spec 005, contracts/error-catalog.md) ---
 
@@ -329,6 +339,9 @@ VALIDATION_MESSAGES: dict[str, dict[tuple[str, str], str]] = {
     },
     "subscription-periods": {
         ("organization_id", "invalid"): ORGANIZATION_ID_INVALID_MESSAGE,
+        ("reason", "required"): CANCELLATION_REASON_INVALID_MESSAGE,
+        ("reason", "too_long"): CANCELLATION_REASON_INVALID_MESSAGE,
+        ("reason", "not_text"): CANCELLATION_REASON_NOT_TEXT_MESSAGE,
     },
     # The native errors of Pydantic; the formats raise their own message (see above).
     "monitored-components": {

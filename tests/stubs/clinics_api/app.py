@@ -41,7 +41,8 @@ FAULT_MODES = (
     "invalid_billing_period",
     "not_found_other_code",
 )
-FAULT_OPERATIONS = ("counts", "clinic_subscription", "organizations")
+# `organization_list` (spec 015): the listing of organizations for a System role.
+FAULT_OPERATIONS = ("counts", "clinic_subscription", "organizations", "organization_list")
 
 
 class FaultIn(BaseModel):
@@ -72,6 +73,12 @@ class OrganizationIn(BaseModel):
     created_at: str
     # Only the owner of the organization reads it; any other token gets a 404, like the real API.
     owner_token: str
+
+
+class SystemTokenIn(BaseModel):
+    """A token of a System role with `organizations:read` (spec 015: the service identity)."""
+
+    token: str
 
 
 class _RecordCalls:
@@ -108,6 +115,8 @@ def create_stub_app() -> FastAPI:
         # different service).
         "clinic_tokens": {},
         "clinic_subscriptions": {},
+        # spec 015: the tokens of a System role (the service identity of the subscriptions API).
+        "system_tokens": set(),
     }
     app.add_middleware(_RecordCalls, state=state)
 
@@ -230,7 +239,8 @@ def create_stub_app() -> FastAPI:
             return error(401, "unauthorized")
 
         organization = state["organizations"].get(organization_id)
-        if organization is None or organization["owner_token"] != token.strip():
+        system = token.strip() in state["system_tokens"]  # a System role reads any organization
+        if organization is None or (organization["owner_token"] != token.strip() and not system):
             # Not the person's own, or it does not exist: the real API does not tell them apart.
             return error(404, "not_found")
 
@@ -246,6 +256,44 @@ def create_stub_app() -> FastAPI:
         elif mode == "invalid_billing_period":
             body["billing_period"] = "weekly"
         return body
+
+    @app.get("/api/v1/organizations")
+    async def list_organizations(request: Request, page: int = 1, limit: int = 20):
+        """Spec 015: only a System role with `organizations:read` lists them (a clinic role gets 403)."""
+        fault = take_fault("organization_list")
+        mode = fault["mode"] if fault is not None else None
+        if mode == "unavailable":
+            return error(503, "unavailable")
+        if mode == "malformed":
+            return JSONResponse({"detail": MARKER})
+        if mode == "not_json":
+            return PlainTextResponse(MARKER, status_code=200)
+        if mode == "slow":
+            await asyncio.sleep(fault["delay_seconds"])
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return error(401, "unauthorized")
+        if token.strip() not in state["system_tokens"] or mode == "forbidden":
+            return error(403, "permission_denied")
+        ordered = sorted(state["organizations"])
+        chunk = ordered[(page - 1) * limit : page * limit]
+        items = [
+            {
+                "id": identifier,
+                "name": "Organización de prueba",
+                "legal_name": "Organización de prueba S.A. de C.V.",
+                "rfc": "XAXX010101000",
+                "subscription_id": state["organizations"][identifier]["subscription_id"],
+                "onboarding_state": "completed",
+            }
+            for identifier in chunk
+        ]
+        return {"items": items, "total": len(ordered), "page": page, "limit": limit}
+
+    @app.post("/__test__/system-tokens")
+    async def register_system_token(body: SystemTokenIn):
+        state["system_tokens"].add(body.token)
+        return {"token": "registered"}
 
     @app.post("/__test__/organizations")
     async def set_organization(body: OrganizationIn):
@@ -299,6 +347,7 @@ def create_stub_app() -> FastAPI:
         state["calls"].clear()
         state["clinic_tokens"].clear()
         state["clinic_subscriptions"].clear()
+        state["system_tokens"].clear()
         return {"reset": True}
 
     return app

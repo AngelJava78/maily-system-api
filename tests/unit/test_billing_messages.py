@@ -34,11 +34,11 @@ def test_the_five_new_codes_exist_with_their_exact_values():
         assert ErrorCode[name].value == value
 
 
-def test_the_catalog_has_twenty_eight_codes():
+def test_the_catalog_has_twenty_nine_codes():
     # 17 of the specs 001 to 009, plus the 8 of spec 010-cobro-real-suscripciones and the 5 of
     # spec 010-subscription-periods (one, payments_unavailable, shared by both), less
-    # nothing_to_charge, which spec 016-positive-plan-prices removed.
-    assert len(ErrorCode) == 28
+    # nothing_to_charge, which spec 016-positive-plan-prices removed, plus already_cancelled (spec 015).
+    assert len(ErrorCode) == 29
 
 
 @pytest.mark.parametrize(

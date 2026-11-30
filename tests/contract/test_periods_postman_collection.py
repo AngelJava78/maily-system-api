@@ -49,13 +49,22 @@ FOLDERS = [
     "3. Pago aprobado",
     "4. Control de acceso",
     "5. Degradación",
-    "6. Contrato",
-    "7. Limpieza",
+    "6. Cancelación",  # spec 015-account-suspension-cancellation
+    "7. Contrato",
+    "8. Limpieza",
 ]
 # spec 016-positive-plan-prices: without the free plan (setup, two queries, its cleanup) and with the
 # 409 of a plan outside the catalog instead of the one of nothing to charge.
-REQUESTS_PER_FOLDER = [6, 10, 8, 29, 11, 14, 2, 5]
-OPERATIONS = {"get_subscription_period", "create_subscription_payment", "list_subscription_charges"}
+# spec 015: the folder of the cancellation (two preparations and ten requests).
+REQUESTS_PER_FOLDER = [6, 10, 8, 29, 11, 14, 12, 2, 5]
+OPERATIONS = {
+    "get_subscription_period",
+    "create_subscription_payment",
+    "list_subscription_charges",
+    # spec 015-account-suspension-cancellation
+    "create_subscription_cancellation",
+    "delete_subscription_cancellation",
+}
 
 
 @pytest.fixture
@@ -182,7 +191,8 @@ def check_no_secrets(collection: dict) -> list[str]:
     return problems
 
 
-# --- G7: the API is only written by paying and by the preparation, the simulations through /__test__/ ---
+# --- G7: the API is only written by paying, cancelling and resuming (spec 015) and by the preparation,
+# the simulations through /__test__/ ---
 
 
 def check_scope(collection: dict) -> list[str]:
@@ -196,8 +206,13 @@ def check_scope(collection: dict) -> list[str]:
                 problems.append(f"«{name}» must use {host} only through /__test__/")
         elif host == "{{baseUrl}}":
             if path[:3] == PERIODS_PATH:
-                if method != "GET" and not (method == "POST" and len(path) == 5 and path[-1] == "payments"):
-                    problems.append(f"«{name}» writes the periods in a way other than POST …/payments")
+                paying = method == "POST" and len(path) == 5 and path[-1] == "payments"
+                cancelling = method in ("POST", "DELETE") and len(path) == 5 and path[-1] == "cancellation"
+                if method != "GET" and not (paying or cancelling):
+                    problems.append(
+                        f"«{name}» writes the periods in a way other than POST …/payments or POST/DELETE "
+                        "…/cancellation"
+                    )
             elif path[:3] == SUBSCRIPTIONS_PATH:
                 if method != "GET" and not (helper and method in ("POST", "DELETE")):
                     problems.append(f"«{name}» writes the catalog outside the preparation and the cleanup")
@@ -224,7 +239,7 @@ def test_g1_the_collection_is_a_v2_1_json_document(collection):
     assert check_format(collection) == []
 
 
-def test_g2_the_requests_cover_exactly_the_three_operations_of_the_periods(collection):
+def test_g2_the_requests_cover_exactly_the_five_operations_of_the_periods(collection):
     assert operation_ids_of_the_api(PERIODS_PREFIX) == OPERATIONS
     assert check_operations(collection, operation_ids_of_the_api(PERIODS_PREFIX)) == []
 
@@ -300,6 +315,12 @@ def test_the_collection_exercises_the_scenarios_that_the_contract_lists(collecti
         "Clínicas sin periodo de cobro responde 503",
         "con Pagos caído devuelve lo guardado y no verifica",
         "con Pagos caído responde 503",
+        # spec 015-account-suspension-cancellation
+        "programa la cancelación al fin de la prueba",
+        "repetirla devuelve la misma cancelación",
+        "reanudar antes de la fecha la retira",
+        "una cuenta vencida queda cancelada de inmediato",
+        "reanudar una cuenta ya cancelada responde 409",
     ):
         assert fragment in names, fragment
 
@@ -330,6 +351,11 @@ def test_the_isolated_stack_has_the_simulation_of_the_payments_api_and_the_varia
     assert "${E2E_PAYMENTS_STUB_PORT:-8015}" in stack
     assert "PAYMENTS_API_BASE_URL: http://payments-api-stub:8080" in stack
     assert 'BILLING_CUTOFF_AT: "2020-01-01T00:00:00Z"' in stack
+    # spec 015: the mandatory entry into force, the job off and no service identity (never real Auth0).
+    assert 'ACCOUNT_RESTRICTIONS_START_AT: "2020-01-01T00:00:00Z"' in stack
+    assert 'ACCOUNT_STATUS_JOB_ENABLED: "false"' in stack
+    for variable in ("AUTH0_DOMAIN", "AUTH0_AUDIENCE", "AUTH0_M2M_CLIENT_ID", "AUTH0_M2M_CLIENT_SECRET"):
+        assert f'{variable}: ""' in stack
     # The API waits for the simulation: otherwise its first consultation could find it down.
     api_section = stack[stack.index("\n  api:") :]
     assert re.search(r"payments-api-stub:\s*\n\s*condition: service_healthy", api_section)

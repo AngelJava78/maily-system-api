@@ -81,6 +81,10 @@ def test_no_file_of_the_postman_folder_holds_a_token_or_a_secret():
     for path in files:
         content = path.read_text(encoding="utf-8")
         assert not JWT_PATTERN.search(content), f"{path.name} contains a JWT"
+        # Spec 015: the isolated stack empties the service identity on purpose (so it never inherits the
+        # Auth0 credentials of a developer's `.env`); the NAME of that variable with an empty value is
+        # the only mention allowed, and any value in it would still be caught below.
+        content = content.replace('AUTH0_M2M_CLIENT_SECRET: ""', "")
         assert "secret" not in content.lower(), f"{path.name} mentions a secret"
         assert not re.search(r"Bearer [A-Za-z0-9._-]{8,}", content), f"{path.name} writes a token"
 

@@ -84,6 +84,19 @@ services:
       PAYMENTS_RETURN_URL: ${PAYMENTS_RETURN_URL:-}
       # Fecha de corte de los periodos de suscripción (spec 010): ISO 8601 con zona. Obligatoria.
       BILLING_CUTOFF_AT: ${BILLING_CUTOFF_AT:-}
+      # Estado de la cuenta (spec 015). Fecha de entrada en vigor de la suspensión y la cancelación:
+      # ISO 8601 con zona. Obligatoria.
+      ACCOUNT_RESTRICTIONS_START_AT: ${ACCOUNT_RESTRICTIONS_START_AT:-}
+      # Recálculo periódico y reintentos de avisos a Usuarios (opcionales: vacía = valor por defecto).
+      ACCOUNT_STATUS_JOB_ENABLED: ${ACCOUNT_STATUS_JOB_ENABLED:-}
+      ACCOUNT_STATUS_RECALCULATION_INTERVAL_SECONDS: ${ACCOUNT_STATUS_RECALCULATION_INTERVAL_SECONDS:-}
+      ACCOUNT_ACCESS_RETRY_INTERVAL_SECONDS: ${ACCOUNT_ACCESS_RETRY_INTERVAL_SECONDS:-}
+      # Identidad de servicio en Auth0 (credenciales de cliente): las cuatro juntas o ninguna.
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN:-}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-}
+      AUTH0_M2M_CLIENT_ID: ${AUTH0_M2M_CLIENT_ID:-}
+      AUTH0_M2M_CLIENT_SECRET: ${AUTH0_M2M_CLIENT_SECRET:-}
+      AUTH0_M2M_TIMEOUT_SECONDS: ${AUTH0_M2M_TIMEOUT_SECONDS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # Clínicas recientes del dashboard cuando no se envía `limit`: 3, 5 o 10 (vacía = 5).
       DASHBOARD_RECENT_CLINICS_LIMIT: ${DASHBOARD_RECENT_CLINICS_LIMIT:-}

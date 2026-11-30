@@ -30,11 +30,12 @@ def test_the_two_new_messages_are_the_exact_texts_of_the_catalog():
     )
 
 
-def test_the_catalog_has_twenty_eight_codes_with_the_two_new_ones():
+def test_the_catalog_has_twenty_nine_codes_with_the_two_new_ones():
     # 17 after this spec; spec 010-cobro-real-suscripciones later added 8 clinic-subscription/
     # payments codes and spec 010-subscription-periods added its 5 (one, payments_unavailable,
-    # shared by both); spec 016-positive-plan-prices removed nothing_to_charge.
-    assert len(ErrorCode) == 28
+    # shared by both); spec 016-positive-plan-prices removed nothing_to_charge; spec 015 added
+    # already_cancelled.
+    assert len(ErrorCode) == 29
     assert ErrorCode.MONITORED_COMPONENT_NOT_FOUND.value == "monitored_component_not_found"
     assert ErrorCode.MONITORED_COMPONENT_CODE_ALREADY_EXISTS.value == "monitored_component_code_already_exists"
 
