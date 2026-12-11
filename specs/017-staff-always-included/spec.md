@@ -13,7 +13,7 @@ Personal en Mi consultorio. La causa: el catálogo guarda los módulos de cada p
 planes (Luna, Tritón y Tierra) no traen el módulo `staff` («Personal»), aunque todos permiten al menos una asistente.
 El Frontend arma el menú con los módulos del plan, así que en esos planes no aparece Personal. Esta especificación
 cubre lo que le toca a `maily-system-api`: que `staff` vaya siempre, igual que `patients`, y que los planes
-existentes lo reciban. Tiene dos piezas hermanas: Backoffice `029-staff-always-included` (el formulario del
+existentes lo reciban. Tiene dos piezas hermanas: Backoffice `030-staff-always-included` (el formulario del
 catálogo) y una migración de Flyway en mailySoft-DB.
 
 ## Relación con otras specs
@@ -23,7 +23,7 @@ catálogo) y una migración de Flyway en mailySoft-DB.
 | maily-system-api | `004-correct-subscriptions-api` | Amplía su FR-017 («`patients` siempre incluido»): desde ahora son dos claves, `patients` y `staff`. |
 | maily-system-api | `008-subscription-modules-table` | Los módulos siguen en `subscription_modules`; la migración nueva solo agrega filas. |
 | maily-system-api | `009-remove-module-dependencies` | Sin cambio: ninguna otra clave se valida contra las demás. |
-| maily-backoffice | `029-staff-always-included` | «Personal» queda marcado y sin poder quitarse, como «Pacientes». |
+| maily-backoffice | `030-staff-always-included` | «Personal» queda marcado y sin poder quitarse, como «Pacientes». |
 | mailySoft-frontend | `060-personal`, `065-cuenta-del-personal` | Sin cambio: la sección Personal aparece en cuanto el plan trae `staff`. |
 | mailySoft-DB | `V53__system_staff_always_included.sql` | Lleva el mismo cambio de datos a los ambientes compartidos. |
 
