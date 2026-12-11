@@ -10,7 +10,7 @@ from src.dtos.subscription import (
     SubscriptionStatusChange,
     SubscriptionUpdate,
 )
-from src.clinic_modules import PATIENTS_KEY
+from src.clinic_modules import PATIENTS_KEY, STAFF_KEY
 from src.exceptions import (
     ClinicsCheckUnavailableError,
     ModuleCheckUnavailableError,
@@ -190,7 +190,7 @@ async def test_create_passes_the_validated_values_to_the_repository():
     assert stored.annual_price == Decimal("45000.00")
     assert stored.trial_days == 14
     assert stored.self_service is True
-    assert stored.module_keys == [PATIENTS_KEY, "scheduling"]
+    assert stored.module_keys == [PATIENTS_KEY, "scheduling", STAFF_KEY]
     assert stored.status_id == 1
 
 
@@ -291,7 +291,7 @@ async def test_create_without_extra_modules_never_asks_the_users_api():
 
     view = await service(users=users).create(create_data(), TOKEN)
 
-    assert view.subscription.module_keys == [PATIENTS_KEY]
+    assert view.subscription.module_keys == [PATIENTS_KEY, STAFF_KEY]
     assert users.module_calls == []
 
 
@@ -300,7 +300,7 @@ async def test_create_with_a_recognised_module_asks_the_users_api_once():
 
     view = await service(users=users).create(create_data(module_keys=["scheduling"]), TOKEN)
 
-    assert view.subscription.module_keys == [PATIENTS_KEY, "scheduling"]
+    assert view.subscription.module_keys == [PATIENTS_KEY, "scheduling", STAFF_KEY]
     assert users.module_calls == [TOKEN]
 
 
@@ -333,7 +333,70 @@ async def test_create_when_the_users_api_cannot_answer_about_modules():
 async def test_patients_is_always_included_even_if_excluded_from_the_request():
     view = await service().create(create_data(module_keys=[]), TOKEN)
 
-    assert view.subscription.module_keys == [PATIENTS_KEY]
+    assert PATIENTS_KEY in view.subscription.module_keys
+
+
+# --- spec 017: every plan includes `staff` (Personal) ---
+
+
+async def test_staff_is_always_included_even_if_excluded_from_the_request():
+    view = await service().create(create_data(module_keys=[]), TOKEN)
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, STAFF_KEY]
+
+
+async def test_asking_only_for_the_guaranteed_modules_never_asks_the_users_api():
+    users = FakeUsersApi()
+
+    view = await service(users=users).create(
+        create_data(module_keys=[STAFF_KEY, PATIENTS_KEY, STAFF_KEY]), TOKEN
+    )
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, STAFF_KEY]
+    assert users.module_calls == []
+
+
+async def test_the_guaranteed_modules_are_kept_when_the_users_api_cannot_be_asked():
+    users = FakeUsersApi(modules_unavailable=True)
+
+    view = await service(users=users).create(create_data(module_keys=[STAFF_KEY]), TOKEN)
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, STAFF_KEY]
+
+
+async def test_staff_is_never_sent_to_the_users_api_for_validation():
+    # The users API recognises only "scheduling" here: if `staff` were validated, it would fail.
+    users = FakeUsersApi(clinic_module_keys=frozenset({"scheduling"}))
+
+    view = await service(users=users).create(
+        create_data(module_keys=["scheduling", STAFF_KEY]), TOKEN
+    )
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, "scheduling", STAFF_KEY]
+
+
+async def test_updating_modules_keeps_staff_even_if_the_request_leaves_it_out():
+    repository = FakeSubscriptionRepository()
+    repository.add(module_keys=[PATIENTS_KEY, "scheduling", STAFF_KEY])
+    users = FakeUsersApi(clinic_module_keys=frozenset({"scheduling"}))
+
+    view = await service(repository, users=users).update(
+        1, SubscriptionUpdate(module_keys=["scheduling"]), TOKEN
+    )
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, "scheduling", STAFF_KEY]
+
+
+async def test_updating_modules_adds_staff_to_a_plan_that_did_not_have_it():
+    repository = FakeSubscriptionRepository()
+    repository.add(module_keys=[PATIENTS_KEY, "scheduling"])
+    users = FakeUsersApi(clinic_module_keys=frozenset({"scheduling"}))
+
+    view = await service(repository, users=users).update(
+        1, SubscriptionUpdate(module_keys=["scheduling"]), TOKEN
+    )
+
+    assert view.subscription.module_keys == [PATIENTS_KEY, "scheduling", STAFF_KEY]
 
 
 async def test_a_brand_new_module_the_service_never_coded_is_accepted():
@@ -345,7 +408,7 @@ async def test_a_brand_new_module_the_service_never_coded_is_accepted():
 
     view = await service(users=users).create(create_data(module_keys=[novel_key]), TOKEN)
 
-    assert view.subscription.module_keys == [PATIENTS_KEY, novel_key]
+    assert view.subscription.module_keys == [PATIENTS_KEY, STAFF_KEY, novel_key]
 
 
 # --- US4: get ---
@@ -570,7 +633,7 @@ async def test_updating_modules_replaces_the_whole_set_and_keeps_patients():
         1, SubscriptionUpdate(module_keys=["finance"]), TOKEN
     )
 
-    assert view.subscription.module_keys == ["finance", PATIENTS_KEY]  # alphabetical order
+    assert view.subscription.module_keys == ["finance", PATIENTS_KEY, STAFF_KEY]  # alphabetical
 
 
 # --- US6: change the status ---

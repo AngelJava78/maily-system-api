@@ -147,4 +147,5 @@ def test_the_version_of_the_api_does_not_change_when_an_operation_is_added(schem
     # of this operation. Spec 010 (subscription periods) bumped it to 4.1.0: two new operations and
     # five new error codes, compatible with everything that came before. Spec 015 (account suspension
     # and cancellation) bumped it to 4.2.0: two new operations, one new error code, new fields.
-    assert schema["info"]["version"] == "4.2.0"
+    # Spec 017 (every plan includes `staff`) bumped it to 4.3.0: a new guarantee, nothing removed.
+    assert schema["info"]["version"] == "4.3.0"

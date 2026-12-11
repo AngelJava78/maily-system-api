@@ -263,7 +263,7 @@
                   "pm.test(\"nace Activa\", function () { pm.expect(subscription.status).to.eql({ id: 1, name: \"Activa\" }); });",
                   "pm.test(\"el precio es una cadena con dos decimales\", function () { pm.expect(subscription.monthly_price).to.eql(\"1299.00\"); });",
                   "pm.test(\"el precio anual es independiente\", function () { pm.expect(subscription.annual_price).to.eql(\"12990.00\"); });",
-                  "pm.test(\"patients siempre incluido\", function () { pm.expect(subscription.module_keys).to.include(\"patients\"); });",
+                  "pm.test(\"patients y staff siempre incluidos\", function () { pm.expect(subscription.module_keys).to.include(\"patients\"); pm.expect(subscription.module_keys).to.include(\"staff\"); });",
                   "pm.test(\"una suscripción nueva no tiene clínicas\", function () { pm.expect(subscription.clinics_count).to.eql(0); });",
                   "pm.test(\"informa dónde quedó\", function () { pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/api/v1/subscriptions/\" + subscription.id); });",
                   "pm.collectionVariables.set(\"subscriptionId\", String(subscription.id));",

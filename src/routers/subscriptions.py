@@ -401,9 +401,9 @@ async def list_subscriptions(
         "`clinics_limit` es obligatorio y su valor permitido depende de `subscription_type_id`: "
         "si es Individual (`1`), MUST ser exactamente `1`; si no, MUST ser un entero de `1` a "
         "`100`. Fuera de esa regla se rechaza toda la solicitud, sin crear nada.\n\n"
-        "`module_keys` siempre incluye `patients`, se envíe o no. Si pide algún módulo además de "
-        "`patients`, se valida contra la API de usuarios que cada clave exista como módulo de "
-        "tipo Clínica con estatus Activo; cualquier combinación de módulos del catálogo es "
+        "`module_keys` siempre incluye `patients` y `staff`, se envíen o no. Si pide algún módulo "
+        "además de esos dos, se valida contra la API de usuarios que cada clave exista como "
+        "módulo de tipo Clínica con estatus Activo; cualquier combinación de módulos del catálogo es "
         "válida (no hay ninguna dependencia entre ellos).\n\n"
         "**Permiso requerido: `subscriptions:write`.**"
     ),
@@ -475,7 +475,7 @@ async def get_subscription(
         "`100`.\n\n"
         "Si la solicitud trae `module_keys`, primero se comprueba que la suscripción exista (404 "
         "si no, antes de llamar a la API de usuarios) y luego se valida igual que al crear; "
-        "`patients` nunca puede excluirse, se envíe o no en la lista.\n\n"
+        "`patients` y `staff` nunca pueden excluirse, se envíen o no en la lista.\n\n"
         "**Permiso requerido: `subscriptions:update`.**"
     ),
     response_description="Suscripción actualizada.",

@@ -113,8 +113,8 @@ class Subscription(Base):
     status: Mapped["SubscriptionStatus"] = relationship(lazy="raise")
     subscription_type: Mapped["SubscriptionType"] = relationship(lazy="raise")
     # Keys of a clinic-module catalog owned by the users API (src/clinic_modules.py); always
-    # includes 'patients' (guaranteed by SubscriptionService._resolve_modules, not by the database,
-    # spec 008 research R2). One row per module (spec 008), ordered alphabetically here so callers
+    # includes 'patients' and 'staff' (guaranteed by SubscriptionService._resolve_modules, not by
+    # the database, spec 008 research R2 and spec 017). One row per module (spec 008), ordered alphabetically here so callers
     # never need to sort `module_keys` themselves.
     modules: Mapped[list["SubscriptionModule"]] = relationship(
         lazy="raise", order_by="SubscriptionModule.module_key"

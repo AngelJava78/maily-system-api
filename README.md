@@ -672,7 +672,8 @@ alembic/versions/      # 0001 esquema, 0002 catálogo de estatus, 0003 correcci�
                        # de componentes, 0005 tipo de suscripción, 0006 límite de clínicas, 0007 módulos de
                        # suscripción, 0008 historial de cobros de suscripciones de clínica, 0009 periodos de
                        # suscripción y sus cobros, 0010-0011 plan, concepto y método de los cobros, 0012
-                       # precios mayores que 0 y 0013 inicio de cada cobro, cancelaciones y avisos a Usuarios
+                       # precios mayores que 0, 0013 inicio de cada cobro, cancelaciones y avisos a Usuarios y
+                       # 0014 «staff» (Personal) en todos los planes
 tests/unit/            # sin base de datos (DTOs, Services, seguridad, configuración, capas)
 tests/integration/     # PostgreSQL real (esquema, migraciones y Repositories)
 tests/contract/        # la API por HTTP, el documento OpenAPI, la cobertura de permisos y las colecciones de Postman

@@ -2,7 +2,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from src.clinic_modules import PATIENTS_KEY
+from src.clinic_modules import ALWAYS_INCLUDED_KEYS
 from src.dtos.subscription import (
     SubscriptionCreate,
     SubscriptionStatusChange,
@@ -83,18 +83,19 @@ class SubscriptionService:
         ]
 
     async def _resolve_modules(self, requested: list[str] | None, token: str) -> list[str]:
-        """The final, ordered set of module keys to store, always including `patients`.
+        """The final, ordered set of module keys to store, always including `patients` and
+        `staff` (spec 017).
 
-        Only asks the users API when the request wants something besides `patients` (research
-        R5 of spec 004): raises `ModuleCheckUnavailableError` (503) if that API does not answer
-        as expected, or `SubscriptionModuleNotFoundError` (422) for a key it does not recognise
-        as an active, clinic-type module. No dependency between modules is validated any more
-        (spec 009): any combination of modules the users API recognises is valid.
+        Only asks the users API when the request wants something besides those two keys (research
+        R5 of spec 004, R2 of spec 017): raises `ModuleCheckUnavailableError` (503) if that API
+        does not answer as expected, or `SubscriptionModuleNotFoundError` (422) for a key it does
+        not recognise as an active, clinic-type module. No dependency between modules is validated
+        any more (spec 009): any combination of modules the users API recognises is valid.
         """
-        wanted = frozenset(requested or ()) | {PATIENTS_KEY}
-        extra = wanted - {PATIENTS_KEY}
+        wanted = frozenset(requested or ()) | ALWAYS_INCLUDED_KEYS
+        extra = wanted - ALWAYS_INCLUDED_KEYS
         if not extra:
-            return [PATIENTS_KEY]
+            return sorted(ALWAYS_INCLUDED_KEYS)
 
         try:
             valid = await self._users_api.list_clinic_module_keys(token)

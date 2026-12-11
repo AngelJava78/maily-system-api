@@ -197,8 +197,9 @@ CREATE TRIGGER subscriptions_set_updated_at
 -- registra qué claves eligió cada suscripción (antes, en la columna `module_keys` que esta
 -- migración quita de `subscriptions`). Sin columna `id` propia: la clave primaria compuesta ya
 -- impide un módulo repetido para la misma suscripción, y la FOREIGN KEY impide una fila sin su
--- suscripción. Sin CHECK de "patients siempre incluido": un CHECK no ve otras filas de la misma
--- tabla; esa regla sigue siendo responsabilidad exclusiva del servicio, no de la base de datos.
+-- suscripción. Sin CHECK de "patients y staff siempre incluidos" [spec 017-staff-always-included]: un
+-- CHECK no ve otras filas de la misma tabla; esa regla sigue siendo responsabilidad exclusiva del
+-- servicio, no de la base de datos. La migración 0014 agregó `staff` a los planes existentes.
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE subscription_modules (
 	subscription_id int4 NOT NULL REFERENCES subscriptions (id),
