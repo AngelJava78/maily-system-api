@@ -66,6 +66,16 @@ usuarios.
 - [ ] T013 Verificación con los ambientes compartidos (quickstart), después de V53 en Azure dev con el OK de la
   persona responsable
 
+  **Resultado parcial (2026-12-11)**: los pasos 1 a 3 pasan.
+  - Paso 1: V53 se aplicó en Azure dev con el OK de la persona responsable («V53: 3 plan(es) recibieron el modulo
+    staff»), y este servicio corre la versión 4.3.0 en 8001.
+  - Paso 2: la API pública (8006) trae `staff` en los 7 planes, y cada plan conserva sus demás módulos.
+  - Paso 3: en el Frontend (8080), Jorge Salas (Dueño, plan Luna) ve Personal en Mi consultorio, con «Doctores
+    1 de 1», «Asistentes 0 de 1» y el botón «Dar de alta».
+
+  Falta el paso 4: editar un plan en el Backoffice sin tocar sus módulos. Se hace con T008 de la spec 030 del
+  Backoffice.
+
 ## Dependencies & Execution Order
 
 - Setup (T001) → Foundational (T002–T003) → US1 (T004–T007) y US2 (T008–T010) → Polish.
