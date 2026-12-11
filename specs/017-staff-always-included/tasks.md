@@ -63,18 +63,20 @@ usuarios.
   archivo. También se ajustaron a 4.3.0 las pruebas que fijan la versión (`test_main.py`,
   `test_health_settings.py`, `test_openapi_contract.py`, `test_dashboard_openapi.py`).
 - [X] T012 README: la regla de `module_keys` dice `patients` y `staff`
-- [ ] T013 Verificación con los ambientes compartidos (quickstart), después de V53 en Azure dev con el OK de la
+- [X] T013 Verificación con los ambientes compartidos (quickstart), después de V53 en Azure dev con el OK de la
   persona responsable
 
-  **Resultado parcial (2026-12-11)**: los pasos 1 a 3 pasan.
+  **Resultado (2026-12-11)**: los pasos 1 a 3 pasan.
   - Paso 1: V53 se aplicó en Azure dev con el OK de la persona responsable («V53: 3 plan(es) recibieron el modulo
     staff»), y este servicio corre la versión 4.3.0 en 8001.
   - Paso 2: la API pública (8006) trae `staff` en los 7 planes, y cada plan conserva sus demás módulos.
   - Paso 3: en el Frontend (8080), Jorge Salas (Dueño, plan Luna) ve Personal en Mi consultorio, con «Doctores
     1 de 1», «Asistentes 0 de 1» y el botón «Dar de alta».
 
-  Falta el paso 4: editar un plan en el Backoffice sin tocar sus módulos. Se hace con T008 de la spec 030 del
-  Backoffice.
+  - Paso 4 (mismo día, con T008 de la spec 030 del Backoffice): en la edición de Luna, «Personal» está marcado y
+    bloqueado. Al guardar sin tocar nada, el Backoffice avisa «No había cambios que guardar.» y no envía ninguna
+    escritura. Al volver a pedirlo a esta API, Luna sigue con `staff`. Que una edición real conserve `staff` lo
+    cubren las pruebas de contrato de `tests/contract/test_subscriptions_api.py` (T011).
 
 ## Dependencies & Execution Order
 
