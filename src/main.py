@@ -78,7 +78,7 @@ límites de la clínica y otras funcionalidades.
   el `id`: el nombre puede cambiar. Las suscripciones eliminadas no aparecen.
 - `module_keys` son claves de un catálogo de módulos de tipo Clínica que es propiedad de la API de
   usuarios, no de este servicio; esta API solo guarda y valida las claves (nunca su nombre ni su
-  descripción) y siempre incluye `patients`.
+  descripción) y siempre incluye `patients` y `staff`.
 - **Todas las operaciones exigen un token de acceso y un permiso**, que decide el API de usuarios
   en cada petición, salvo las cuatro rutas públicas de salud (`/health/live`, `/health/ready`,
   `/info` y `/health/status`). La documentación no exige token.

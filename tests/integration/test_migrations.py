@@ -265,6 +265,71 @@ async def test_0007_migrates_existing_modules_without_losing_or_adding_any(
             )
 
 
+async def test_0014_adds_staff_to_every_plan_without_touching_the_other_modules(
+    migrator: Migrator, engine: AsyncEngine, restore_head
+):
+    """Spec 017 (FR-004): every plan gets `staff`, in any status, once, and nothing else changes."""
+    names = "('SinPersonal', 'ConPersonal', 'EliminadoSinPersonal')"
+    await migrator.downgrade("base")
+    await migrator.upgrade("0013")
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO subscriptions (name, subscription_type_id, monthly_price, "
+                    "annual_price, consulting_rooms_limit, doctors_limit, assistants_limit, "
+                    "new_patients_per_year_limit, status_id) VALUES "
+                    "('SinPersonal', 1, 300, 3000, 3, 1, 1, 100, 1), "
+                    "('ConPersonal', 2, 900, 9000, 5, 3, 3, 500, 1), "
+                    "('EliminadoSinPersonal', 2, 900, 9000, 5, 3, 3, 500, 4)"
+                )
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO subscription_modules (subscription_id, module_key) "
+                    "SELECT s.id, m.module_key FROM subscriptions s CROSS JOIN LATERAL ("
+                    "  SELECT unnest(CASE s.name"
+                    "    WHEN 'SinPersonal' THEN ARRAY['patients', 'schedule']"
+                    "    WHEN 'ConPersonal' THEN ARRAY['patients', 'staff']"
+                    "    ELSE ARRAY['patients'] END) AS module_key"
+                    ") m WHERE s.name IN " + names
+                )
+            )
+
+        expected = [
+            ("ConPersonal", "patients"),
+            ("ConPersonal", "staff"),
+            ("EliminadoSinPersonal", "patients"),
+            ("EliminadoSinPersonal", "staff"),
+            ("SinPersonal", "patients"),
+            ("SinPersonal", "schedule"),
+            ("SinPersonal", "staff"),
+        ]
+        query = (
+            "SELECT s.name, m.module_key FROM subscriptions s "
+            "JOIN subscription_modules m ON m.subscription_id = s.id "
+            "WHERE s.name IN " + names + " ORDER BY s.name, m.module_key"
+        )
+
+        await migrator.upgrade("0014")
+        assert await fetch_all(engine, query) == expected
+
+        # The downgrade removes nothing, and applying it again adds nothing (idempotent).
+        await migrator.downgrade("0013")
+        assert await fetch_all(engine, query) == expected
+        await migrator.upgrade("0014")
+        assert await fetch_all(engine, query) == expected
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "DELETE FROM subscription_modules WHERE subscription_id IN "
+                    "(SELECT id FROM subscriptions WHERE name IN " + names + ")"
+                )
+            )
+            await connection.execute(text("DELETE FROM subscriptions WHERE name IN " + names))
+
+
 async def test_the_default_assigns_one_to_rows_that_existed_before_0006(
     migrator: Migrator, engine: AsyncEngine, restore_head
 ):

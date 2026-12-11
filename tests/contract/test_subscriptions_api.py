@@ -290,7 +290,13 @@ async def test_creating_a_subscription_answers_201_with_everything_the_contract_
     assert body["annual_price"] == "12990.00"
     assert body["trial_days"] == 14
     assert body["self_service"] is True
-    assert body["module_keys"] == ["appointments", "patients", "prescriptions", "reminders"]
+    assert body["module_keys"] == [
+        "appointments",
+        "patients",
+        "prescriptions",
+        "reminders",
+        "staff",
+    ]
     assert body["other_features"] == ["Soporte por correo y WhatsApp", "Capacitación inicial en línea"]
     assert body["consulting_rooms_limit"] == 2
     assert body["clinics_limit"] == 1
@@ -476,7 +482,7 @@ async def test_only_the_required_data_is_enough(api: Api):
     assert body["monthly_price"] == "0.01"
     assert body["trial_days"] == 0
     assert body["self_service"] is False
-    assert body["module_keys"] == ["patients"]  # always included, even unrequested
+    assert body["module_keys"] == ["patients", "staff"]  # always included, even unrequested
 
 
 async def test_patients_is_always_included_even_if_the_request_excludes_it(api: Api):
@@ -484,7 +490,7 @@ async def test_patients_is_always_included_even_if_the_request_excludes_it(api: 
         URL, json=minimal_body("Esencial", 1, module_keys=["reminders"])
     )
 
-    assert response.json()["module_keys"] == ["patients", "reminders"]
+    assert response.json()["module_keys"] == ["patients", "reminders", "staff"]
 
 
 async def test_the_texts_are_saved_without_surrounding_spaces(api: Api):
@@ -571,7 +577,7 @@ async def test_a_module_without_what_used_to_be_its_prerequisite_is_accepted(api
     response = await api.client.post(URL, json=minimal_body("Con factura", 1, module_keys=["billing"]))
 
     assert response.status_code == 201
-    assert response.json()["module_keys"] == ["billing", "patients"]
+    assert response.json()["module_keys"] == ["billing", "patients", "staff"]
 
 
 async def test_creating_saturno_with_all_eighteen_active_modules_is_accepted(api: Api):
@@ -999,7 +1005,7 @@ async def test_updating_modules_replaces_the_whole_set_but_keeps_patients(api: A
     response = await api.client.patch(f"{URL}/{subscription_id}", json={"module_keys": ["finance"]})
 
     assert response.status_code == 200
-    assert response.json()["module_keys"] == ["finance", "patients"]
+    assert response.json()["module_keys"] == ["finance", "patients", "staff"]
 
 
 async def test_updating_to_a_module_without_what_used_to_be_its_prerequisite_is_accepted(
@@ -1012,7 +1018,7 @@ async def test_updating_to_a_module_without_what_used_to_be_its_prerequisite_is_
     )
 
     assert response.status_code == 200
-    assert response.json()["module_keys"] == ["billing", "patients"]
+    assert response.json()["module_keys"] == ["billing", "patients", "staff"]
 
 
 async def test_updating_modules_of_a_deleted_subscription_is_not_found_before_asking_the_users_api(

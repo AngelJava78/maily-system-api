@@ -150,8 +150,9 @@ CREATE TRIGGER subscriptions_set_updated_at
 -- catálogo EXTERNO, propiedad de la API de usuarios: esta tabla no lo copia, solo registra qué
 -- claves eligió cada suscripción. Sin columna `id` propia: la clave primaria compuesta ya impide
 -- un módulo repetido para la misma suscripción, y la FOREIGN KEY impide una fila sin su
--- suscripción. Sin CHECK de "patients siempre incluido": esa regla sigue siendo responsabilidad
--- exclusiva del servicio, no de la base de datos (un CHECK no ve otras filas de la misma tabla).
+-- suscripción. Sin CHECK de "patients y staff siempre incluidos" [spec 017-staff-always-included]:
+-- esa regla sigue siendo responsabilidad exclusiva del servicio, no de la base de datos (un CHECK no
+-- ve otras filas de la misma tabla).
 -- ---------------------------------------------------------------------------------------------
 
 CREATE TABLE subscription_modules (

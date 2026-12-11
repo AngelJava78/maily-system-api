@@ -96,10 +96,10 @@ class SubscriptionRead(BaseModel):
     module_keys: list[str] = Field(
         description=(
             "Claves de los módulos de clínica que incluye, ordenadas alfabéticamente. Siempre "
-            "incluye «patients». El nombre de cada módulo se consulta directamente en la API de "
-            "usuarios."
+            "incluye «patients» y «staff». El nombre de cada módulo se consulta directamente en la "
+            "API de usuarios."
         ),
-        examples=[["clinical_records", "patients", "scheduling"]],
+        examples=[["clinical_records", "patients", "scheduling", "staff"]],
     )
     other_features: list[str] = Field(
         description=(
@@ -234,8 +234,8 @@ class SubscriptionCreate(BaseModel):
         default_factory=list,
         max_length=50,
         description=(
-            "Claves de los módulos de clínica, además de «patients» (que siempre se incluye "
-            "aunque no se envíe). Se validan contra la API de usuarios y contra sus dependencias."
+            "Claves de los módulos de clínica, además de «patients» y «staff» (que siempre se "
+            "incluyen aunque no se envíen). Las demás se validan contra la API de usuarios."
         ),
         examples=[["scheduling", "reminders"]],
     )
@@ -341,8 +341,8 @@ class SubscriptionUpdate(BaseModel):
         default=None,
         max_length=50,
         description=(
-            "Nuevo conjunto completo de módulos (sustituye al anterior; «patients» se conserva "
-            "aunque no se envíe). No puede ser nulo."
+            "Nuevo conjunto completo de módulos (sustituye al anterior; «patients» y «staff» se "
+            "conservan aunque no se envíen). No puede ser nulo."
         ),
         examples=[["scheduling", "reminders"]],
     )
